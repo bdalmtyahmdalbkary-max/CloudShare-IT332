@@ -26,7 +26,7 @@ request must not be reported as failed. Only a failed `put` or `head_object` pro
 {
   "status": "uploaded",
   "node": "node1",
-  "bucket": "cloudshare-bucket",
+  "bucket": "cloudshare-it332-example",
   "object_key": "uploads/20261126T101500Z-9f2c1ab3d4-report.pdf",
   "original_name": "report.pdf",
   "content_type": "application/pdf",

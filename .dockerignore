@@ -14,3 +14,4 @@ logs/
 tests/
 docs/
 README.md
+iam/ec2-s3-least-privilege.rendered.json

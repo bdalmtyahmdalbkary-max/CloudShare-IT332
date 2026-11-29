@@ -96,7 +96,7 @@ Without Docker (single node, for development only):
 ```bash
 export FLASK_APP=wsgi:app
 export ENVIRONMENT=development      # warns instead of refusing to boot
-export S3_BUCKET=cloudshare-bucket
+export S3_BUCKET=cloudshare-it332-example   # your bucket name, not a literal from this file
 export NODE_ID=node1 NODE_PRIORITY=10
 flask run --host 0.0.0.0 --port 5000
 ```
@@ -158,7 +158,7 @@ a registry.
 | `HEARTBEAT_INTERVAL_SECONDS` | `2` | leader → follower beat period |
 | `FAILURE_TIMEOUT_SECONDS` | `6` | silence that counts as suspected failure (≥ 2 × interval) |
 | `ELECTION_TIMEOUT_SECONDS` | `10` | upper bound for one contest before recovery re-runs it |
-| `S3_BUCKET` | `my-cloudshare-bucket` | target bucket; must be a legal S3 name, never hardcoded in code |
+| `S3_BUCKET` | `cloudshare-it332-example` | target bucket; must be a legal S3 name, never hardcoded in code |
 | `S3_PREFIX` | `uploads/` | key prefix the IAM policy is scoped to |
 | `MAX_UPLOAD_MB` | `20` | hard size ceiling |
 
@@ -173,7 +173,7 @@ bucket is a configuration change, not a code change.
 ## 12. AWS S3 setup
 
 ```bash
-BUCKET=my-cloudshare-bucket      # must match S3_BUCKET in .env and the IAM policy
+BUCKET=cloudshare-it332-example  # example only; must match S3_BUCKET in .env and the IAM policy
 aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
 aws s3api put-public-access-block --bucket "$BUCKET" \
   --public-access-block-configuration \
@@ -206,6 +206,54 @@ aws iam add-role-to-instance-profile \
 
 The policy grants `ListBucket` on the bucket and `PutObject/GetObject/DeleteObject` on
 `uploads/*` only, and denies any `s3:*` call made without TLS. **No access key is created.**
+
+### 13.1 The bucket placeholder must be replaced first
+
+`iam/ec2-s3-least-privilege.json` is a **template, not a finished policy**. It contains the literal token
+`BUCKET_NAME_PLACEHOLDER` in **four** places, and until all four are replaced the policy does not describe
+your bucket — attaching it would grant nothing, or worse, point at an unrelated bucket.
+
+In this documentation `cloudshare-it332-example` is only a **marked example**. Your real bucket will have a
+different name; use the exact name you created in §12 everywhere.
+
+In the table below `BUCKET_NAME` stands for the bucket **name string** — it is not an environment
+variable. The environment variable is always `S3_BUCKET`.
+
+| Where | ARN form | Why |
+|-------|----------|-----|
+| `ListOnlyThisBucket` | `arn:aws:s3:::BUCKET_NAME` | bucket-level actions apply to the bucket itself |
+| `ObjectActionsOnUploadPrefix` | `arn:aws:s3:::BUCKET_NAME/uploads/*` | object-level actions apply only inside the `uploads/` prefix |
+| `AllowTlsOnly` (bucket) | `arn:aws:s3:::BUCKET_NAME` | the TLS deny must cover the bucket |
+| `AllowTlsOnly` (objects) | `arn:aws:s3:::BUCKET_NAME/*` | and every object under it |
+
+* **Bucket ARN** = `arn:aws:s3:::BUCKET_NAME` — no trailing slash, no `/*`. It names the container.
+* **Object ARN** = `arn:aws:s3:::BUCKET_NAME/*` — everything inside it. This project narrows its object
+  grants to `.../uploads/*` so the role cannot touch keys outside the application prefix.
+
+The same string must appear in three places, and they must match character for character:
+
+1. the bucket you created with `aws s3api create-bucket`,
+2. `S3_BUCKET` in `.env` (it is what the application reads),
+3. the rendered IAM policy.
+
+Render the policy without editing the template, so the template stays reusable:
+
+```bash
+./iam/render-policy.sh cloudshare-it332-example     # writes iam/ec2-s3-least-privilege.rendered.json
+
+aws iam put-role-policy --role-name CloudShareEC2S3Role \
+  --policy-name CloudShareLeastPrivilege \
+  --policy-document file://iam/ec2-s3-least-privilege.rendered.json
+```
+
+The renderer refuses an invalid bucket name, refuses the placeholder itself, aborts if the template no
+longer contains exactly four placeholders, and validates the output as JSON before writing it. To do the
+same by hand, copy the file and substitute — never assume the placeholder is already gone:
+
+```bash
+grep -c BUCKET_NAME_PLACEHOLDER iam/ec2-s3-least-privilege.json   # must print 4 before rendering
+grep -c BUCKET_NAME_PLACEHOLDER iam/ec2-s3-least-privilege.rendered.json  # must print 0 after
+```
 
 What each concept means:
 
@@ -288,13 +336,13 @@ curl -i -F "file=@report.pdf" http://localhost:8000/upload
 {
   "status": "uploaded",
   "node": "node1",
-  "bucket": "my-cloudshare-bucket",
+  "bucket": "cloudshare-it332-example",
   "object_key": "uploads/20261126T101500Z-9f2c1ab3d4-report.pdf",
   "size_bytes": 481223,
   "etag": "6f1f0c2a...",
   "verified_in_s3": true,
   "verification": "head_object metadata matched content length",
-  "download_url": "https://my-cloudshare-bucket.s3.amazonaws.com/...",
+  "download_url": "https://cloudshare-it332-example.s3.amazonaws.com/...",
   "download_url_available": true
 }
 ```
@@ -374,7 +422,7 @@ It needs no AWS account and no Docker daemon, so it can be re-run during the ora
 For the S3-verified path on a real instance:
 
 ```bash
-aws s3api head-object --bucket cloudshare-bucket --key <object_key>
+aws s3api head-object --bucket cloudshare-it332-example --key <object_key>
 ```
 
 Acceptance matrix:
@@ -464,26 +512,100 @@ Every student must be able to explain the full request path: browser → contain
 
 ## 26. AWS cleanup instructions
 
+**Use `scripts/cleanup.sh`. Do not run the manual commands from memory.** The script is the only supported
+teardown path because it validates the resource identity before touching anything and asks for a typed
+confirmation at every destructive step.
+
+### 26.1 Variables the script reads
+
+The script reads exactly these environment variables — the same names the application uses, so there is no
+second naming convention to learn:
+
+| Variable | Required | Default | Meaning |
+|----------|----------|---------|---------|
+| `AWS_REGION` | no | `us-east-1` | region of the bucket and instance; must match both |
+| `S3_BUCKET` | yes, to delete the bucket | empty → bucket step is skipped | the **same** name as in `.env` and the rendered IAM policy |
+| `EC2_INSTANCE_ID` | yes, to terminate | empty → instance step is skipped | must be `i-` followed by hex, and must carry the `cloudshare` Name tag |
+| `STACK_TAG` | no | `cloudshare` | substring the instance `Name` tag must contain |
+
+There is no implicit default bucket name. A missing `S3_BUCKET` skips bucket deletion rather than guessing,
+and a missing `EC2_INSTANCE_ID` skips termination — silent defaults are exactly how the wrong resource gets
+destroyed.
+
+### 26.2 Configure the variables safely
+
+Export them in the shell that runs the script, resolved from your own configuration rather than retyped by
+hand:
+
 ```bash
-./scripts/cleanup.sh               # prompts before every destructive action
+export AWS_REGION=us-east-1
+export S3_BUCKET="$S3_BUCKET"            # already set from .env for the deployment
+export EC2_INSTANCE_ID="$EC2_INSTANCE_ID" # from: aws ec2 describe-instances --filters Name=tag:Name,Values=cloudshare
 ```
 
-Manual order — **stop containers, remove images, empty the bucket, delete the bucket, terminate EC2,
-then confirm nothing billable remains**:
+Before running anything destructive, check what the script would act on:
 
 ```bash
-docker compose down
-docker image prune -a
-aws s3 rm s3://cloudshare-bucket --recursive
-aws s3 rb s3://cloudshare-bucket
-aws ec2 terminate-instances --instance-ids i-0123456789abcdef0
-aws ec2 describe-instances --filters Name=instance-state-name,Values=running \
+echo "region=$AWS_REGION bucket=$S3_BUCKET instance=$EC2_INSTANCE_ID"
+aws sts get-caller-identity                     # correct account?
+aws s3api head-bucket --bucket "$S3_BUCKET"     # this bucket exists and is the right one?
+aws ec2 describe-instances --region "$AWS_REGION" --instance-ids "$EC2_INSTANCE_ID" \
+  --query 'Reservations[].Instances[].{State:State.Name,Name:Tags[?Key==`Name`].Value|[0]}'
+```
+
+### 26.3 Run it
+
+```bash
+chmod +x scripts/cleanup.sh
+./scripts/cleanup.sh
+```
+
+The script then, in order: verifies the AWS identity, rejects a malformed instance id, requires the
+instance `Name` tag to contain `cloudshare`, makes you **retype the bucket name**, empties the bucket,
+purges object versions and delete markers if versioning is on, deletes the bucket, terminates the instance,
+and finally lists any remaining running instances.
+
+### 26.4 This is destructive — run it only after the demonstration
+
+Cleanup deletes every uploaded object and terminates the server. The project cannot be demonstrated after
+it runs, and S3 object deletion is unrecoverable. Run it only once the live demo and the oral questions are
+finished, and only after the deliverables (source, Dockerfile, README, this report) have been archived
+locally.
+
+**Verify the instance id and the bucket name before confirming.** The script already requires a matching
+`Name` tag and a retyped bucket name; if either check fails it aborts instead of continuing.
+
+### 26.5 Why bucket deletion can fail
+
+`aws s3 rb` refuses a non-empty bucket. Emptying is therefore a real guard rail, not a formality. If the
+bucket has **versioning enabled**, `aws s3 rm --recursive` only adds delete markers — the old versions still
+occupy space and the bucket still cannot be deleted. The script handles this by listing and deleting all
+versions and delete markers with `list-object-versions` + `delete-objects` before removing the bucket. If
+you are cleaning up by hand, that version purge is the step people forget.
+
+### 26.6 If you must do it manually
+
+Only when the script cannot run, and only with the same variables. Replace every placeholder with your real
+values — never paste a literal bucket name from this document:
+
+```bash
+: "${AWS_REGION:?set AWS_REGION}" "${S3_BUCKET:?set S3_BUCKET}" "${EC2_INSTANCE_ID:?set EC2_INSTANCE_ID}"
+
+docker compose --profile bonus down
+docker image prune -f
+
+aws s3 rm "s3://$S3_BUCKET" --recursive --region "$AWS_REGION"
+aws s3 rb "s3://$S3_BUCKET" --region "$AWS_REGION"
+
+aws ec2 terminate-instances --region "$AWS_REGION" --instance-ids "$EC2_INSTANCE_ID"
+aws ec2 describe-instances --region "$AWS_REGION" \
+  --filters Name=instance-state-name,Values=running \
   --query 'Reservations[].Instances[].InstanceId' --output text
 ```
 
-**S3 refuses to delete a non-empty bucket** — emptying first is a real guard rail, not a formality. The
-cleanup script requires you to type `yes` before each destructive step and never runs automatically.
-Check the Billing console afterwards for leftover EBS volumes or Elastic IPs.
+The `: "${VAR:?}"` lines make the manual sequence abort instead of silently operating on an empty name.
+Check the Billing console afterwards for leftover EBS volumes, Elastic IPs or snapshots, which are billed
+separately from the instance.
 
 ---
 

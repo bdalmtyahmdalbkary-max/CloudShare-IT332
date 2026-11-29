@@ -12,6 +12,8 @@ venv/
 !.env.example
 
 # Local artefacts
+# Rendered IAM policy contains the real bucket name; regenerate with iam/render-policy.sh
+iam/ec2-s3-least-privilege.rendered.json
 *.log
 logs/
 .DS_Store

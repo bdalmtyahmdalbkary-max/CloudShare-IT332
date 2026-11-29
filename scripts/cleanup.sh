@@ -2,7 +2,8 @@
 # AWS teardown. DESTRUCTIVE: every step needs a typed "yes", nothing runs automatically.
 #
 # Usage:
-#   S3_BUCKET=my-cloudshare-bucket EC2_INSTANCE_ID=i-0123456789abcdef0 ./scripts/cleanup.sh
+#   S3_BUCKET=cloudshare-it332-example EC2_INSTANCE_ID=i-0123456789abcdef0 ./scripts/cleanup.sh
+# (S3_BUCKET is an example name — use the same value as in .env)
 #
 # Deliberate design choices:
 #   * The instance id must look like a real EC2 id AND carry the CloudShare name

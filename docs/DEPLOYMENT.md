@@ -14,21 +14,24 @@ docker --version         # 24+
 docker compose version   # v2 plugin
 ```
 
-Set once: `export AWS_REGION=us-east-1`, `export BUCKET=cloudshare-bucket`.
+Set once in the shell that runs the runbook:
+`export AWS_REGION=us-east-1`, `export S3_BUCKET=cloudshare-it332-example`.
+`cloudshare-it332-example` is a **marked example**; substitute the bucket you actually created, and keep it
+identical to `S3_BUCKET` in `.env` and to the bucket rendered into the IAM policy.
 
 ## 1. Create the bucket (private)
 
 ```bash
-aws s3api create-bucket --bucket "$BUCKET" --region "$AWS_REGION"
-aws s3api put-public-access-block --bucket "$BUCKET" \
+aws s3api create-bucket --bucket "$S3_BUCKET" --region "$AWS_REGION"
+aws s3api put-public-access-block --bucket "$S3_BUCKET" \
   --public-access-block-configuration \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-aws s3api put-bucket-encryption --bucket "$BUCKET" \
+aws s3api put-bucket-encryption --bucket "$S3_BUCKET" \
   --server-side-encryption-configuration \
   '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 ```
 
-Verify: `aws s3api get-public-access-block --bucket "$BUCKET"` shows all four `true`.
+Verify: `aws s3api get-public-access-block --bucket "$S3_BUCKET"` shows all four `true`.
 
 ## 2. Create the IAM role and instance profile
 
@@ -199,7 +202,7 @@ docker compose ps                       # both services healthy
 curl -s localhost:8000/healthz | jq     # role + leader
 curl -s localhost:8000/readyz  | jq     # storage.connected == true
 curl -s -F "file=@README.md" localhost:8000/upload | jq
-aws s3api head-object --bucket "$BUCKET" --key <object_key from response>
+aws s3api head-object --bucket "$S3_BUCKET" --key <object_key from response>
 ```
 
 `head-object` returning the same `ContentLength` and `ETag` is the evidence that the object really is in
