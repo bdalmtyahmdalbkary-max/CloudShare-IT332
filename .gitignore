@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+.venv-test/
+venv/
+
+# Secrets — never commit real values
+.env
+.env.*
+!.env.example
+
+# Local artefacts
+*.log
+logs/
+.DS_Store
+node_modules/
+dist/
