@@ -31,6 +31,16 @@ def create_app(config: type[Config] = Config) -> Flask:
         logger.warning("CONFIG: %s", problem)
     app.config["CONFIG_PROBLEMS"] = problems
 
+    # A production deployment must not start with a weak internal token, an
+    # unusable bucket name, or peers without priorities: those fail silently
+    # later, during the demonstration. Development keeps running with warnings
+    # so the tests and single-node local runs stay usable.
+    if config.is_production() and problems:
+        raise RuntimeError(
+            "Refusing to start in production with configuration problems:\n  - "
+            + "\n  - ".join(problems)
+        )
+
     # Flask's own built-in server is threaded; Gunicorn uses one worker with
     # many threads. Either way this process is one node.
     node_service.init_node(

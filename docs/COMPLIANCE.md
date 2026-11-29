@@ -16,12 +16,13 @@ the real instance.
 
 ```
 $ python -m pytest -q
-46 passed in 0.34s
+68 passed in 0.42s
 ```
 
 | File | Tests | Covers |
 |------|-------|--------|
-| `tests/test_upload.py` | 8 | upload success, verification mismatch, storage failure, headers |
+| `tests/test_security_config.py` | 19 | placeholder/weak token rejection, bucket-name rules, peer priorities, production fail-fast, credential scan |
+| `tests/test_upload.py` | 11 | upload success, presign failure, classified storage errors, verification mismatch, headers |
 | `tests/test_validation.py` | 8 | extension, size, empty file, traversal, content types |
 | `tests/test_election.py` | 16 | Bully escalation, term ordering, conflict tie-break, restart protection |
 | `tests/test_heartbeat.py` | 11 | beat acceptance, stale-term rejection, timeout recovery, stalled election |
@@ -43,7 +44,10 @@ with a 3 s failure timeout.
 | 1 | File visibly present in the S3 bucket during the demo | same, plus presigned `download_url` | `verification: head_object metadata matched content length` | **NOT VERIFIED** — needs a bucket |
 | 1 | Private download instead of public object | Block Public Access, `presigned_url()` | 15-minute TTL URL, no public ACL in policy | **PASS** (code) |
 | 2 | S3 bucket + IAM Role on EC2, no access keys in code | `iam/ec2-s3-least-privilege.json`, `boto3.client("s3")` with no arguments | `grep -rn "AKIA" .` → no matches | **PASS** (source is key-free) |
-| 2 | Role actually assumed on the instance | `docs/DEPLOYMENT.md` §3 | `aws sts get-caller-identity` → `:assumed-role/CloudShareEC2S3Role/...` | **NOT VERIFIED** — no AWS account |
+| 2 | Role actually assumed on the instance | `docs/DEPLOYMENT.md` §3–5 | `aws sts get-caller-identity` → `:assumed-role/CloudShareEC2S3Role/...` | **NOT VERIFIED** — no AWS account |
+| 2 | Container can reach IMDSv2 (hop limit 2) | `DEPLOYMENT.md` §3 `--metadata-options`, §5 in-container check | token `200` + `credential_source: instance-role` | **NOT VERIFIED** — no EC2; documented, not run |
+| 2 | Internal token is a real secret in production | `Config.token_is_weak()`, `create_app` fail-fast | 19 config tests: placeholder + short token rejected | **PASS** |
+| 2 | Internal token never returned to clients | no route reads `INTERNAL_TOKEN` | `403 {"error":"forbidden"}` only | **PASS** |
 | 3 | Dockerfile for the Flask app | `Dockerfile` — python:3.12-slim, non-root UID 10001, health check | file reviewed; `docker build` not runnable here | **PARTIAL** — image defined, build unexecuted |
 | 3 | Port mapping understood, e.g. `8000:5000` | `docker-compose.yml` `8000:5000`, `8001:5000` | mapping declared and documented | **PARTIAL** — declared, not executed |
 | 3 | One process per container (correctness invariant) | `Dockerfile` `--workers 1 --threads 16` | defect found and fixed — 2 workers split election state | **PASS** (code) |
@@ -56,11 +60,13 @@ with a 3 s failure timeout.
 | 6 | Concurrent uploads via multithreading | Gunicorn 1 × 16 threads, `RLock`-guarded state | `tests/test_concurrency.py` 3 tests: 8 threads → 8 unique keys | **PASS** |
 | 6 | Extension and size validation | `app/utils/validators.py` | `tests/test_validation.py` 8 tests | **PASS** |
 | 6 | Correct status codes | 201 / 400 / 413 / 415 / 500 / 503 | each asserted in `test_upload.py` and `test_validation.py` | **PASS** |
+| 6 | Upload success is not masked by a presign failure | `app/routes/upload.py` best-effort link | 201 + `download_url_available: false` + `warning` | **PASS** |
+| 6 | Storage errors classified without leaking internals | `S3Service._classify()` → `reason` | 503 body has no ARN/bucket; asserted in tests | **PASS** |
 | 7 | `README.md` with run steps | `README.md` §8–§10, §20 | commands reviewed for this environment | **PASS** |
 | 7 | Clear role distribution among three students | `README.md` §25 | three disjoint workstreams with file ownership | **PASS** |
 | 8 | No slides; live demo + verbal Q&A | `docs/DEMO.md`, `docs/ORAL_EXAM.md` | 12-minute script, 46 answers incl. the audit defects | **PASS** |
 | 9 | Deliver source + Dockerfile + README before discussion | repository + archive | `cloudshare-it332.zip` in the delivery folder | **PASS** |
-| 9 | Terminate EC2, delete bucket afterwards | `scripts/cleanup.sh` | requires typed `yes` before every destructive step, never auto-runs | **PASS** (safety design) |
+| 9 | Terminate EC2, delete bucket afterwards | `scripts/cleanup.sh` | typed `yes` per step, instance `i-` format + Name-tag check, bucket name must be retyped, version purge | **PASS** (safety design) |
 | 10 | Bonus: load balancing between both instances | `nginx/nginx.conf` + compose `bonus` profile | `least_conn`, `max_fails=3`, `/internal/` blocked | **NOT VERIFIED** — no Docker here |
 
 ## Score

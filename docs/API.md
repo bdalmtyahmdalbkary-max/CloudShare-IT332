@@ -14,7 +14,13 @@ Uploads one file. Field name must be `file`; `multipart/form-data`.
 | 413 | Exceeds `MAX_UPLOAD_MB` | `{error: payload_too_large}` |
 | 415 | Extension outside allowlist | `{error: validation_failed, detail}` |
 | 500 | Verification mismatch | `{error: verification_failed}` |
-| 503 | S3 unreachable | `{error: storage_unavailable}` |
+| 503 | S3 unreachable or not permitted | `{error: storage_unavailable, reason, detail}` |
+
+A successful upload whose presigned link could not be generated returns **201** with
+`download_url: null`, `download_url_available: false` and a `warning` — the object is stored, so the
+request must not be reported as failed. Only a failed `put` or `head_object` produces 503.
+
+`reason` is one of `connectivity`, `no_credentials`, `bucket_missing`, `access_denied`, `unknown`.
 
 ```json
 {
@@ -31,7 +37,8 @@ Uploads one file. Field name must be `file`; `multipart/form-data`.
   "verification": "head_object metadata matched content length",
   "elapsed_ms": 214,
   "uploads_this_process": 7,
-  "download_url": "https://..."
+  "download_url": "https://...",
+  "download_url_available": true
 }
 ```
 

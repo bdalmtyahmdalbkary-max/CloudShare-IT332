@@ -2,19 +2,47 @@
 
 Everything is read from the environment at import time. AWS credentials are
 deliberately absent: boto3 resolves them from the EC2 instance profile through
-its default provider chain.
+its default provider chain, so no key ever enters the codebase or the image.
 
-Two values are easy to get wrong, so they are validated at startup instead of
+Three values are easy to get wrong, so they are validated at startup instead of
 failing later with an obscure boto3 error:
 
-* ``S3_BUCKET``       must be set for uploads to work at all.
+* ``S3_BUCKET``       must be set and must be a legal S3 name.
 * ``PEER_PRIORITIES`` must describe every peer, because the Bully algorithm
   compares priorities. Without them the comparison silently degenerates to
   "everyone believes they are the highest", which is exactly the kind of fake
   election this project must not contain.
+* ``INTERNAL_TOKEN``  must be a real secret in production. The placeholder from
+  ``.env.example`` is rejected there, because shipping it would make every
+  ``/internal/*`` endpoint callable by any process on the Docker network.
+
+``ENVIRONMENT`` selects the rule set. Development (the default) only warns, so
+unit tests and single-node runs stay usable; production refuses to boot.
 """
 
 import os
+import re
+
+# Values that appear in documentation or examples and must never protect a real
+# deployment. Compared case-insensitively against the configured token.
+TOKEN_PLACEHOLDERS = {
+    "",
+    "change-me",
+    "change-me-to-a-long-random-string",
+    "changeme",
+    "secret",
+    "test-token",
+    "token",
+    "password",
+    "internal-token",
+}
+
+MIN_TOKEN_LENGTH = 32
+
+# S3 bucket naming rules, reduced to the part that actually causes failures:
+# 3-63 characters, lowercase alphanumerics, dots and hyphens, alphanumeric ends.
+_BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+_IP_LIKE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
 
 def _int(name: str, default: int) -> int:
@@ -47,6 +75,10 @@ def _peer_priorities() -> dict[str, int]:
 
 
 class Config:
+    # "development" (local, tests) or "production" (EC2). Only production
+    # enforces the secret rules below.
+    ENVIRONMENT = os.environ.get("ENVIRONMENT", "development").strip().lower()
+
     NODE_ID = os.environ.get("NODE_ID", "node1")
     NODE_PRIORITY = _int("NODE_PRIORITY", 10)
     NODE_PORT = _int("NODE_PORT", 5000)
@@ -66,7 +98,7 @@ class Config:
     # the node forever, so it is abandoned after this window and retried.
     ELECTION_TIMEOUT = _int("ELECTION_TIMEOUT_SECONDS", 6)
 
-    INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
+    INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "").strip()
 
     MAX_CONTENT_LENGTH = _int("MAX_UPLOAD_MB", 25) * 1024 * 1024
     ALLOWED_EXTENSIONS = {
@@ -75,12 +107,27 @@ class Config:
     }
 
     @classmethod
+    def is_production(cls) -> bool:
+        return cls.ENVIRONMENT in {"production", "prod"}
+
+    @classmethod
+    def token_is_weak(cls) -> bool:
+        """True when the configured token could not protect a real deployment."""
+        token = (cls.INTERNAL_TOKEN or "").strip()
+        return token.lower() in TOKEN_PLACEHOLDERS or len(token) < MIN_TOKEN_LENGTH
+
+    @classmethod
     def validate(cls) -> list[str]:
         """Return human-readable configuration problems (empty list when valid)."""
         problems: list[str] = []
 
         if not cls.S3_BUCKET:
             problems.append("S3_BUCKET is empty — create the bucket and set it in .env")
+        elif not _BUCKET_NAME.match(cls.S3_BUCKET) or _IP_LIKE.match(cls.S3_BUCKET):
+            problems.append(
+                f"S3_BUCKET '{cls.S3_BUCKET}' is not a legal S3 bucket name "
+                "(3-63 chars, lowercase letters/digits/dots/hyphens, no IP address)"
+            )
 
         if cls.PEERS and not cls.PEER_PRIORITIES:
             problems.append(
@@ -102,6 +149,15 @@ class Config:
             problems.append(
                 "INTERNAL_TOKEN is empty — /internal/* endpoints would be reachable by any "
                 "process on the Docker network"
+            )
+
+        # Only production rejects a weak secret. Development and the test suite
+        # use short values on purpose and never listen on a shared network.
+        if cls.is_production() and cls.token_is_weak():
+            problems.append(
+                "INTERNAL_TOKEN is missing, a documented placeholder, or shorter than "
+                f"{MIN_TOKEN_LENGTH} characters — generate one with "
+                "'openssl rand -hex 32' and set it in both containers"
             )
 
         return problems

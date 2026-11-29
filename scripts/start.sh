@@ -18,11 +18,18 @@ source .env
 set +a
 
 if ! python3 - <<'PY'
+import importlib.util
+import pathlib
 import sys
 
-from app.config import Config
+# Load config.py by path on purpose: importing the `app` package would pull in
+# Flask, which only exists inside the image, not on the EC2 host.
+path = pathlib.Path("app/config.py").resolve()
+spec = importlib.util.spec_from_file_location("cloudshare_config", path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
 
-problems = Config.validate()
+problems = module.Config.validate()
 for problem in problems:
     print(f"  - {problem}", file=sys.stderr)
 sys.exit(1 if problems else 0)

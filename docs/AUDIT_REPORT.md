@@ -21,16 +21,26 @@ verified that the election *ran*, not that it *decided correctly*.
 Thirteen defects were found and fixed, three of them critical. A new two-process integration verifier was
 added because unit tests with stubbed networking could not have caught the central bug. The suite grew from
 31 to 46 tests, all passing, and the verifier now reports 9 of 9 checks passing, including observed
-automatic takeover 4.0 s after the leader was killed with `SIGKILL` under a 3 s failure timeout.
+automatic takeover shortly after the leader was killed with `SIGKILL` under a 3 s failure timeout.
+
+A second hardening pass then addressed the deployment and security surface: the documented placeholder
+`INTERNAL_TOKEN` could have protected a real deployment, a failed presigned-URL call returned 503 even
+though the object had been stored, storage failures were flattened into one undiagnosable error, and the
+teardown script would act on whatever instance id it was given. Those were fixed and the suite grew to
+**68 tests**, all passing.
 
 | Area | Before | After |
 |------|--------|-------|
-| Unit/endpoint tests | 31 passing (blind to the priority bug) | **46 passing** |
+| Unit/endpoint tests | 31 passing (blind to the priority bug) | **68 passing** |
 | Two-process cluster verification | did not exist | **9/9 checks passing** |
 | Bully comparison | dead — always `0 > priority` | live, asserted by the verifier |
 | Election could stall forever | yes | bounded by `ELECTION_TIMEOUT_SECONDS` |
 | Container worker model | 2 workers → two election states | 1 worker × 16 threads |
 | Coordination endpoints publicly reachable via Nginx | yes | blocked with `403` |
+| Placeholder internal token in production | accepted silently | rejected; app refuses to boot |
+| Presign failure after a stored object | reported as 503 failure | 201 with `download_url_available: false` |
+| Storage error diagnosis | one opaque message | classified `reason`, no internals leaked |
+| Cleanup script instance guard | none | id format + project Name-tag required |
 | Documented claims vs. reality | 2 workers, 31 tests, no priorities | corrected throughout |
 
 **Compliance is not 100%.** Eight of the ten PDF requirements are fully demonstrated in code and executed
@@ -58,6 +68,13 @@ Severity reflects consequence during the live demonstration and oral examination
 | 11 | `tests/conftest.py` | Tests mutated `os.environ` after `Config` was imported, which has no effect; results were order-dependent and misleading. | Medium |
 | 12 | `requirements.txt` | `pytest` shipped in the runtime image. | Low |
 | 13 | `scripts/verify_cluster.py` | The new verifier used `os.killpg` without `start_new_session=True`, which would have killed the parent terminal. | High |
+| 14 | `.env.example`, `app/config.py` | The shipped `INTERNAL_TOKEN` placeholder could be deployed as-is and would satisfy the "token present" check, leaving `/internal/*` callable by any container on the bridge. | **Critical** |
+| 15 | `app/routes/upload.py` | A presign failure after a successful, verified upload returned `503`, telling the operator the file was lost when it was actually stored. | High |
+| 16 | `app/services/s3_service.py` | Every boto failure became the same message, so a missing role, a wrong bucket and an outage were indistinguishable in the logs and the API. | Medium |
+| 17 | `iam/ec2-s3-least-privilege.json` | The policy hardcoded a bucket name, so it silently granted access to whatever bucket the author used rather than the operator's. | High |
+| 18 | `scripts/cleanup.sh` | Any `EC2_INSTANCE_ID` value was terminated without validation, and the bucket name had no confirmation, so a typo could destroy an unrelated resource. | **Critical** |
+| 19 | `nginx/nginx.conf` | A single stopped node returned 502 to users even though the other container was healthy; no retry to the next upstream. | Medium |
+| 20 | `scripts/start.sh` | The pre-flight validator imported the `app` package, which needs Flask — absent on the EC2 host — so the check crashed instead of reporting configuration problems. | Medium |
 
 ### Why the original test suite could not catch defect 1
 
@@ -115,13 +132,48 @@ Every change below is in the delivered source. No file was regenerated from scra
   reports a null priority, and asserts that `/internal/heartbeat` returns `403` through Nginx.
 * `.gitignore` / `.dockerignore` — exclude `.venv-test/` and the dev requirements from the archive and image.
 
+### Security and operational hardening (second pass)
+
+* `app/config.py` — added `ENVIRONMENT` (development vs production), `token_is_weak()`, and strict bucket
+  name rules. `validate()` now rejects placeholder tokens (`change-me*`, `secret`, `test-token`, empty),
+  tokens shorter than 32 characters, and illegal bucket names. Production-mode failures are fatal.
+* `app/__init__.py` — `create_app()` raises `RuntimeError` listing every configuration problem when
+  `ENVIRONMENT=production`; development keeps logging warnings so tests and single-node runs still work.
+* `app/routes/upload.py` — the presigned URL is generated *after* the object is verified and its failure is
+  non-fatal: the response stays `201` with `download_url_available: false` and a `warning`. Storage failures
+  now return a classified `reason` (`connectivity`, `no_credentials`, `bucket_missing`, `access_denied`)
+  with no bucket, ARN or credential text in the body.
+* `app/services/s3_service.py` — `_classify()` maps botocore exceptions onto those reasons; `health()`
+  reports the same classification and treats a failed `sts` identity lookup as diagnostic-only, so a
+  reachable bucket is never reported as down.
+* `.env.example` — `ENVIRONMENT=production` by default, an explicit "placeholder is rejected" note, and
+  `openssl rand -hex 32` as the documented way to mint the token.
+* `iam/ec2-s3-least-privilege.json` — the hardcoded bucket was replaced with `BUCKET_NAME_PLACEHOLDER`, so
+  applying the file can never silently grant access to the author's bucket instead of the operator's.
+* `docker-compose.yml` — passes `ENVIRONMENT` into both nodes so fail-fast behaviour is identical in
+  containers and on the host.
+* `nginx/nginx.conf` — `proxy_next_upstream` plus `proxy_next_upstream_tries 2` on both locations, so a
+  stopped container fails over to the healthy peer instead of returning 502; keepalive to the upstream.
+* `scripts/cleanup.sh` — rewritten: validates the AWS identity first, enforces the `i-xxxxxxxx` instance id
+  format, requires the instance to carry the CloudShare `Name` tag before terminating it, requires the
+  operator to **retype the bucket name**, purges object versions and delete markers for versioned buckets,
+  and explains each destructive step before asking for confirmation.
+* `scripts/start.sh` — loads `app/config.py` by path so the pre-flight check runs on the EC2 host, which has
+  Python but not Flask outside the image.
+* `tests/test_security_config.py` — 19 new tests covering the token rules, bucket rules, priority rules,
+  the production fail-fast path, and a scan that fails if credential material ever appears in shipping
+  source.
+* `tests/test_upload.py` — 3 new tests: presign failure returns 201, classified 503 leaks no internals, and
+  the happy path still returns a link.
+
 ### Documentation corrected
 
-`README.md` (§6, §8, §10, §11, §16, §19, §20, §21), `docs/COMPLIANCE.md` (rebuilt),
-`docs/API.md` (election status codes, peer payload), `docs/DEPLOYMENT.md` (environment table, worker
-invariant, verification status), `docs/DEMO.md` (priority check), `docs/ORAL_EXAM.md` (worker model,
-and four new answers on the defects). Every place that previously described two workers, 31 tests, or an
-implicit priority contract was rewritten to match the code.
+`README.md` (§6, §8, §9, §10, §11, §12, §15, §19, §20, §21), `docs/COMPLIANCE.md` (rebuilt twice),
+`docs/API.md` (upload status codes, `reason`, `download_url_available`), `docs/DEPLOYMENT.md` (environment
+table, worker invariant, IMDSv2 hop limit, IAM placeholder substitution, verification status),
+`docs/DEMO.md` (priority check), `docs/ORAL_EXAM.md` (worker model, and four new answers on the defects).
+Every place that previously described two workers, 31 tests, a concrete policy bucket, or an implicit
+priority contract was rewritten to match the code.
 
 ---
 
@@ -178,9 +230,13 @@ examination.
    This is the observed reproduction of defect 1.
 3. After the coordination fixes: `46 passed` and `9/9`.
 4. After the final documentation, Nginx and requirements-split edits: `46 passed` and `9/9` again.
+5. After the security hardening pass: the credential-scan test failed against my own test file, which
+   contained the marker strings; scoping the scan to shipping source fixed it, then `68 passed`.
+6. Final run: `68 passed` and `9/9`.
 
 Step 2 is the important one: the defect was reproduced before it was fixed, and the fix was verified against
-the same check that failed.
+the same check that failed. Step 5 is a small reminder that a test which fails for the right reason is worth
+more than one that passes for the wrong one.
 
 ---
 
@@ -252,12 +308,14 @@ real; the cloud result is not claimed.
 | Existence proof | `head_object`, `ContentLength` compared to bytes sent | **NOT VERIFIED** — logic tests only |
 | Object key uniqueness | `uploads/<UTC timestamp>-<uuid4>-<safe name>` | **PASS** locally — 8 concurrent uploads, 8 keys |
 | Private access | Block Public Access + 15-minute presigned URL | **PASS** in configuration |
-| Credentials | boto3 default chain, instance profile | **NOT VERIFIED** — no instance |
-| No static keys | no credential literals anywhere; `grep "AKIA"` clean | **PASS** |
-| IAM least privilege | `iam/ec2-s3-least-privilege.json`, bucket and `uploads/*` scoped, TLS-only | **NOT VERIFIED** — policy not applied |
+| Credentials | boto3 default chain, instance profile, no key arguments | **NOT VERIFIED** — no instance |
+| IMDSv2 through Docker | `HttpTokens=required`, `HttpPutResponseHopLimit=2` | **NOT VERIFIED** — documented in `DEPLOYMENT.md` §3/§5 with an in-container check |
+| No static keys | no credential literals in `app/`, `scripts/`, `wsgi.py` | **PASS** — enforced by `test_no_credential_material_in_source` |
+| IAM least privilege | policy ships with `BUCKET_NAME_PLACEHOLDER`; bucket and `uploads/*` scoped, TLS-only | **NOT VERIFIED** — policy not applied |
+| Failure diagnosis | `_classify()` → `no_credentials` / `access_denied` / `bucket_missing` / `connectivity` | **PASS** in tests; reason codes asserted, internals absent |
 | EC2 deployment | `docs/DEPLOYMENT.md` | **NOT VERIFIED** — no instance |
 | Security Groups | 22 self-IP, 80 public, 8000–8001 self-IP, 5000 never published | **NOT VERIFIED** — not created |
-| Teardown | `scripts/cleanup.sh` requires a typed `yes` per step | **PASS** as a safety design; never auto-runs |
+| Teardown | `scripts/cleanup.sh` requires typed `yes`, id format, Name tag, bucket retype | **PASS** as a safety design; never auto-runs |
 
 The distinction that matters in the oral examination: the application knows how to prove an object exists
 (it compares the metadata S3 returns against the bytes it sent), but only a run against a real bucket turns

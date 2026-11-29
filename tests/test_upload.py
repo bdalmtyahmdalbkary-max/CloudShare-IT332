@@ -54,6 +54,42 @@ def test_storage_failure_is_503(client, s3_stub):
     assert response.status_code == 503
 
 
+def test_storage_failure_reports_a_reason_without_internals(client, s3_stub):
+    from app.services.s3_service import REASON_ACCESS_DENIED, StorageUnavailable
+
+    s3_stub.upload.side_effect = StorageUnavailable(REASON_ACCESS_DENIED, "AccessDenied: arn:aws:iam::1:role/x")
+    response = client.post("/upload", data=_payload("doc.txt"), content_type="multipart/form-data")
+
+    body = response.get_json()
+    assert response.status_code == 503
+    assert body["reason"] == REASON_ACCESS_DENIED
+    assert "arn:aws" not in response.get_data(as_text=True)
+    assert "AccessDenied" not in response.get_data(as_text=True)
+
+
+def test_presign_failure_still_reports_a_successful_upload(client, s3_stub):
+    """The object is stored and verified, so a missing link must not mean 503."""
+    from app.services.s3_service import StorageUnavailable
+
+    s3_stub.presigned_url.side_effect = StorageUnavailable("connectivity", "presign timed out")
+    response = client.post("/upload", data=_payload("doc.txt"), content_type="multipart/form-data")
+
+    body = response.get_json()
+    assert response.status_code == 201
+    assert body["verified_in_s3"] is True
+    assert body["download_url"] is None
+    assert body["download_url_available"] is False
+    assert "warning" in body
+    assert s3_stub.verify.called
+
+
+def test_download_url_is_present_on_the_happy_path(client, s3_stub):
+    response = client.post("/upload", data=_payload("doc.txt"), content_type="multipart/form-data")
+    body = response.get_json()
+    assert body["download_url_available"] is True
+    assert body["download_url"].startswith("https://")
+
+
 def test_verification_mismatch_is_500(client, s3_stub):
     s3_stub.verify.side_effect = None
     s3_stub.verify.return_value = {"exists": True, "size": 1, "etag": "x", "encryption": "AES256"}

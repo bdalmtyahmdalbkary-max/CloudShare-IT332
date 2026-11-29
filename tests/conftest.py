@@ -52,6 +52,7 @@ def make_config(**overrides):
     explicit and order-independent.
     """
     base = {
+        "ENVIRONMENT": "development",
         "NODE_ID": "node1",
         "NODE_PRIORITY": 10,
         "NODE_PORT": 5000,

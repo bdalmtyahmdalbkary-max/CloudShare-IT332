@@ -75,8 +75,15 @@ git clone <repository-url> cloudshare
 cd cloudshare
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env      # fill in S3_BUCKET, INTERNAL_TOKEN
+cp .env.example .env
+# then edit .env: S3_BUCKET and a real INTERNAL_TOKEN
+openssl rand -hex 32        # paste this into INTERNAL_TOKEN
 ```
+
+`ENVIRONMENT=production` is the default in `.env.example`, and in that mode the app **refuses to start**
+if `S3_BUCKET` is not a legal bucket name, if peers have no `PEER_PRIORITIES`, or if `INTERNAL_TOKEN` is a
+placeholder or shorter than 32 characters. Set `ENVIRONMENT=development` for local single-node work: it
+logs the same problems as warnings and still serves.
 
 `requirements.txt` pins the runtime set (Flask, Gunicorn, boto3, requests, python-dotenv).
 `requirements-dev.txt` adds pytest on top of it and is only needed to run the tests — pytest is not
@@ -88,6 +95,7 @@ Without Docker (single node, for development only):
 
 ```bash
 export FLASK_APP=wsgi:app
+export ENVIRONMENT=development      # warns instead of refusing to boot
 export S3_BUCKET=cloudshare-bucket
 export NODE_ID=node1 NODE_PRIORITY=10
 flask run --host 0.0.0.0 --port 5000
@@ -141,29 +149,36 @@ a registry.
 
 | Variable | Example | Meaning |
 |----------|---------|---------|
+| `ENVIRONMENT` | `production` | `production` refuses to boot on invalid config; `development` only warns |
 | `NODE_ID` | `node1` | identity reported in headers and election frames |
 | `NODE_PRIORITY` | `10` | this node's Bully priority |
 | `PEERS` | `http://node2:5000` | comma-separated peer base URLs |
 | `PEER_PRIORITIES` | `http://node2:5000=20` | **required** priority per peer, key must match the `PEERS` entry exactly |
-| `INTERNAL_TOKEN` | random hex | shared secret for `/internal/*`; required whenever peers exist |
+| `INTERNAL_TOKEN` | `openssl rand -hex 32` | shared secret for `/internal/*`; required whenever peers exist, ≥ 32 chars in production |
 | `HEARTBEAT_INTERVAL_SECONDS` | `2` | leader → follower beat period |
 | `FAILURE_TIMEOUT_SECONDS` | `6` | silence that counts as suspected failure (≥ 2 × interval) |
 | `ELECTION_TIMEOUT_SECONDS` | `10` | upper bound for one contest before recovery re-runs it |
-| `S3_BUCKET` | `cloudshare-bucket` | target bucket, supplied by the instance role |
+| `S3_BUCKET` | `my-cloudshare-bucket` | target bucket; must be a legal S3 name, never hardcoded in code |
+| `S3_PREFIX` | `uploads/` | key prefix the IAM policy is scoped to |
 | `MAX_UPLOAD_MB` | `20` | hard size ceiling |
 
 `PEERS` keys and `PEER_PRIORITIES` keys must match character for character. If a peer has no priority,
 the Bully comparison has nothing to compare and the higher node never wins — `Config.validate()` therefore
 refuses to boot with peers configured and priorities missing.
 
+The bucket name exists in exactly two places: the `S3_BUCKET` environment variable and the IAM policy
+Resource ARNs. Nothing in `app/` contains a bucket literal, so pointing the deployment at a different
+bucket is a configuration change, not a code change.
+
 ## 12. AWS S3 setup
 
 ```bash
-aws s3api create-bucket --bucket cloudshare-bucket --region us-east-1
-aws s3api put-public-access-block --bucket cloudshare-bucket \
+BUCKET=my-cloudshare-bucket      # must match S3_BUCKET in .env and the IAM policy
+aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
+aws s3api put-public-access-block --bucket "$BUCKET" \
   --public-access-block-configuration \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-aws s3api put-bucket-encryption --bucket cloudshare-bucket \
+aws s3api put-bucket-encryption --bucket "$BUCKET" \
   --server-side-encryption-configuration \
   '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 ```
@@ -254,8 +269,14 @@ curl http://localhost:8000/readyz
 | GET | `/healthz` | liveness (Docker health check) | 200 |
 | GET | `/readyz` | readiness including an S3 `head_bucket` | 200 / 503 |
 
-`/upload` also returns `verified_in_s3`, `etag`, `size_bytes`, `bucket`, `object_key`, `elapsed_ms` and a
-`download_url`. All responses carry `X-Served-By` and `X-Node-Priority`.
+`/upload` also returns `verified_in_s3`, `etag`, `size_bytes`, `bucket`, `object_key`, `elapsed_ms`,
+`download_url` and `download_url_available`. All responses carry `X-Served-By` and `X-Node-Priority`.
+
+The upload is complete once the object is verified in S3. If the presigned link cannot be generated
+afterwards, the response is still **201** with `download_url_available: false` and a `warning`, because the
+file genuinely is stored — reporting 503 there would wrongly tell the operator to upload again. Storage
+failures return **503** with a classified `reason` (`connectivity`, `no_credentials`, `bucket_missing`,
+`access_denied`) and no bucket, ARN or credential detail.
 
 Example:
 
@@ -267,13 +288,14 @@ curl -i -F "file=@report.pdf" http://localhost:8000/upload
 {
   "status": "uploaded",
   "node": "node1",
-  "bucket": "cloudshare-bucket",
+  "bucket": "my-cloudshare-bucket",
   "object_key": "uploads/20261126T101500Z-9f2c1ab3d4-report.pdf",
   "size_bytes": 481223,
   "etag": "6f1f0c2a...",
   "verified_in_s3": true,
   "verification": "head_object metadata matched content length",
-  "download_url": "https://cloudshare-bucket.s3.amazonaws.com/..."
+  "download_url": "https://my-cloudshare-bucket.s3.amazonaws.com/...",
+  "download_url_available": true
 }
 ```
 
@@ -338,7 +360,7 @@ adopts the current coordinator. Or run `./scripts/test_cluster.sh` for the scrip
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest -q                                 # 46 unit + endpoint tests, S3 stubbed
+pytest -q                                 # 68 unit + endpoint tests, S3 stubbed
 python scripts/verify_cluster.py          # real two-process cluster, no Docker needed
 ./scripts/test_cluster.sh ./README.md     # live two-container walkthrough (needs Docker)
 ```
@@ -363,25 +385,31 @@ environment could not execute them, so the claim is deliberately withheld.
 
 | Feature | Evidence | Result |
 |---------|----------|--------|
-| Unit + endpoint suite | `pytest -q` → 46 passed | **PASS** |
+| Unit + endpoint suite | `pytest -q` → 68 passed | **PASS** |
 | Flask app boots and routes register | test client hits every endpoint | **PASS** |
 | `/upload` valid file | 201 + `verified_in_s3: true` (S3 stubbed) | **PASS** (stubbed S3) |
 | Validation matrix | 400/413/415/503 asserted per case | **PASS** |
+| Presign failure after a stored object | 201 + `download_url_available: false` | **PASS** |
+| Classified storage errors, no internals leaked | `reason` codes, no ARN/bucket in body | **PASS** |
+| Production config refuses weak token | `create_app` raises `RuntimeError` | **PASS** |
+| No credentials in shipping source | scan of `app/`, `scripts/`, `wsgi.py` | **PASS** |
 | Path-traversal + filename sanitisation | traversal names rejected/stripped | **PASS** |
 | Threaded concurrency | 8 threads → 8 unique keys, counter matches | **PASS** |
-| Bully election logic | `pytest tests/test_election.py` (17 tests) | **PASS** |
-| Heartbeat + timeout recovery | `pytest tests/test_heartbeat.py` (12 tests) | **PASS** |
+| Bully election logic | `pytest tests/test_election.py` (16 tests) | **PASS** |
+| Heartbeat + timeout recovery | `pytest tests/test_heartbeat.py` (11 tests) | **PASS** |
 | Two-process cluster convergence | `scripts/verify_cluster.py` → 9/9 | **PASS** |
-| Automatic takeover after `SIGKILL` | survivor leads in ~4 s (3 s timeout) | **PASS** |
+| Automatic takeover after `SIGKILL` | survivor leads in ~3–4 s (3 s timeout) | **PASS** |
 | Restarted node rejoins as follower | lower-term restarted node accepts leader | **PASS** |
 | Real S3 object existence | `aws s3api head-object` on your bucket | **NOT VERIFIED** (no AWS account) |
 | IAM role / no static keys | `aws sts get-caller-identity` → assumed-role | **NOT VERIFIED** (code-side check only) |
-| `docker build` | `docker build -t cloudshare-node:latest .` | **NOT VERIFIED** (no Docker here) |
+| IMDSv2 from inside a container | `http_put_response_hop_limit=2` + `/readyz` | **NOT VERIFIED** (no EC2) |
+| `docker build` / `compose config` | `docker compose config` then `build` | **NOT VERIFIED** (no Docker here) |
 | Two containers + port mapping | `docker compose ps`, `curl :8000` | **NOT VERIFIED** (no Docker here) |
 | EC2 Ubuntu deployment | `docs/DEPLOYMENT.md` runbook | **NOT VERIFIED** (no instance) |
 | Nginx load balancing | `--profile bonus`, repeat `X-Served-By` | **NOT VERIFIED** (no Docker here) |
 
-The `grep -rn "AKIA" .` check *does* pass here: no access key material exists anywhere in the source.
+The credential scans *do* pass here: no access-key material exists in the shipping source, and the suite
+fails if one is ever added.
 
 ## 21. Troubleshooting
 

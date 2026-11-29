@@ -4,6 +4,9 @@ services:
     image: cloudshare-node:latest
     container_name: cloudshare-node1
     environment:
+      # Production mode makes the app refuse to start with a weak internal
+      # token or an unusable bucket name instead of failing during the demo.
+      ENVIRONMENT: ${ENVIRONMENT:-production}
       NODE_ID: node1
       NODE_PRIORITY: "10"
       NODE_PORT: "5000"
@@ -35,6 +38,7 @@ services:
     image: cloudshare-node:latest
     container_name: cloudshare-node2
     environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
       NODE_ID: node2
       NODE_PRIORITY: "20"
       NODE_PORT: "5000"

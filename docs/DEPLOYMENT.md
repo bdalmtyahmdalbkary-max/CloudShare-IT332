@@ -48,7 +48,23 @@ aws iam add-role-to-instance-profile \
   --instance-profile-name CloudShareEC2Profile --role-name CloudShareEC2S3Role
 ```
 
-Edit `iam/ec2-s3-least-privilege.json` first and replace `cloudshare-bucket` with your bucket name.
+Edit `iam/ec2-s3-least-privilege.json` first and replace **both** occurrences of
+`BUCKET_NAME_PLACEHOLDER` with your real bucket name. The policy intentionally ships without a concrete
+bucket so the same file cannot silently grant access to a bucket the operator did not choose:
+
+```bash
+# fail loudly if the placeholder is still present
+grep -q BUCKET_NAME_PLACEHOLDER iam/ec2-s3-least-privilege.json && \
+  echo "edit the policy first: replace BUCKET_NAME_PLACEHOLDER"
+
+# or substitute in place, then verify against .env
+sed -i "s/BUCKET_NAME_PLACEHOLDER/${S3_BUCKET}/g" iam/ec2-s3-least-privilege.json
+grep -o "arn:aws:s3:::[^\"]*" iam/ec2-s3-least-privilege.json | sort -u
+```
+
+The bucket named here, the `S3_BUCKET` in `.env`, and the bucket you create must be the same string; the
+application never contains a bucket literal, so the policy and the environment are the only two places to
+keep in sync.
 
 ## 3. Launch EC2
 
@@ -57,9 +73,32 @@ aws ec2 run-instances \
   --image-id resolve:ssm:/aws/service/canonical/ubuntu/server/22.04/stable/current/amd64/hvm/ebs-gp2/ami-id \
   --instance-type t3.micro \
   --iam-instance-profile Name=CloudShareEC2Profile \
+  --metadata-options 'HttpTokens=required,HttpEndpoint=enabled,HttpPutResponseHopLimit=2' \
   --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=cloudshare}]' \
   --query 'Instances[0].InstanceId' --output text
 ```
+
+`--metadata-options` is not cosmetic. Two values matter for this deployment:
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| `HttpTokens` | `required` | enforces **IMDSv2** (session-token) and refuses IMDSv1. Do not set this to `optional`: it re-opens the SSRF credential-theft path. |
+| `HttpPutResponseHopLimit` | `2` | the default is `1`, which counts only the instance. A container is one extra network hop, so with the default **boto3 inside Docker cannot reach the instance role** and fails with `NoCredentialsError`. |
+| `HttpEndpoint` | `enabled` | required for the instance role to hand credentials to the process at all. |
+
+If the instance already exists, set the same values in place:
+
+```bash
+aws ec2 modify-instance-metadata-options \
+  --instance-id "$INSTANCE" \
+  --http-tokens required \
+  --http-put-response-hop-limit 2 \
+  --http-endpoint enabled
+```
+
+The app does not hardcode any of this: botocore negotiates the IMDSv2 token flow automatically and falls
+back gracefully when the endpoint is unreachable, which is why the failure surfaces as a clear
+`no_credentials` reason on `/upload` instead of a stack trace.
 
 Record the instance id, then create a least-privilege Security Group:
 
@@ -102,6 +141,23 @@ aws sts get-caller-identity
 
 If you get `Unable to locate credentials`, the instance profile is not attached — stop and fix it. Do
 not add access keys as a workaround.
+
+Then verify the **same identity is reachable from inside a container**, which is the case that actually
+matters and the one the hop limit controls:
+
+```bash
+docker compose run --rm --entrypoint sh node1 -c \
+  'curl -s -X PUT "http://169.254.169.254/latest/api/token" \
+     -H "X-aws-ec2-metadata-token-ttl-seconds: 60" -o /dev/null -w "IMDSv2 token: %{http_code}\n"'
+# expect: IMDSv2 token: 200
+
+curl -s localhost:8000/readyz | jq '.storage'
+# expect: {"connected": true, ..., "credential_source": "instance-role"}
+```
+
+A `401` from the token request means `HttpTokens` is not `enabled/required`. A `200` token followed by
+`NoCredentialsError` in the app means the **hop limit is still 1** — the container can obtain a token but
+the metadata response is dropped at the bridge. Both are configuration fixes, not code fixes.
 
 ## 6. Deploy the application
 
@@ -178,7 +234,7 @@ by listing running instances so you can confirm nothing is still billable.
 
 | Symptom | Diagnosis | Action |
 |---------|-----------|--------|
-| `NoCredentialsError` | instance profile missing | attach `CloudShareEC2Profile`, restart container |
+| `NoCredentialsError` | instance profile missing, or IMDS hop limit is 1 | attach `CloudShareEC2Profile`; set `HttpPutResponseHopLimit=2` |
 | `head_object` 404 after PUT | wrong prefix or bucket | check `S3_PREFIX` and `S3_BUCKET` |
 | Both nodes leaders | bridge partition / duplicate priority | `docker network inspect cloudshare-net`, distinct priorities |
 | 403 on internal routes | token mismatch | align `INTERNAL_TOKEN` then `docker compose up -d` |
