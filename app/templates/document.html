@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "partials.html" import icon %}
+
+{% block title %}Document{% endblock %}
+{% block eyebrow %}Documents{% endblock %}
+{% block heading %}Document detail{% endblock %}
+
+{% block content %}
+<a class="btn btn-ghost btn-sm" href="{{ url_for('page_documents') }}" style="margin-bottom:14px">{{ icon('arrow-left', 14) }} Back to documents</a>
+
+<div id="detail-root">
+  <article class="card">
+    <div class="card__body">
+      <div class="skeleton skeleton-line skeleton-line--w60" style="height:20px"></div>
+      <div class="skeleton skeleton-line skeleton-line--w40"></div>
+      <div class="skeleton skeleton-line" style="height:110px;margin-top:16px"></div>
+    </div>
+  </article>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>window.CLOUDSTORE_DOC_ID = {{ doc_id|tojson }};</script>
+<script src="{{ url_for('static', filename='js/document.js') }}"></script>
+{% endblock %}

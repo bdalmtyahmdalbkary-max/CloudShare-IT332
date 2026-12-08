@@ -1,0 +1,45 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListConfiguredBucketOnly",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::REPLACE_WITH_YOUR_BUCKET"
+    },
+    {
+      "Sid": "ReadWriteObjectsUnderPrefixes",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": [
+        "arn:aws:s3:::REPLACE_WITH_YOUR_BUCKET/documents/*",
+        "arn:aws:s3:::REPLACE_WITH_YOUR_BUCKET/meta/*"
+      ]
+    },
+    {
+      "Sid": "EnforceServerSideEncryption",
+      "Effect": "Deny",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::REPLACE_WITH_YOUR_BUCKET/*",
+      "Condition": {
+        "StringNotEquals": { "s3:x-amz-server-side-encryption": "AES256" }
+      }
+    },
+    {
+      "Sid": "DenyUnencryptedTransport",
+      "Effect": "Deny",
+      "Action": "s3:*",
+      "Resource": [
+        "arn:aws:s3:::REPLACE_WITH_YOUR_BUCKET",
+        "arn:aws:s3:::REPLACE_WITH_YOUR_BUCKET/*"
+      ],
+      "Condition": { "Bool": { "aws:SecureTransport": "false" } }
+    },
+    {
+      "Sid": "ReadCallerIdentityForHealth",
+      "Effect": "Allow",
+      "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "partials.html" import icon %}
+
+{% block title %}Not found{% endblock %}
+{% block eyebrow %}Error 404{% endblock %}
+{% block heading %}Page not found{% endblock %}
+
+{% block content %}
+<article class="card">
+  <div class="card__body">
+    <div class="empty-state">
+      <div class="empty-state__icon">{{ icon('alert', 24) }}</div>
+      <h3>That page does not exist</h3>
+      <p>The link may be stale, or the document id may have been deleted from the bucket.</p>
+      <div class="toolbar" style="justify-content:center">
+        <a class="btn btn-primary btn-sm" href="{{ url_for('page_dashboard') }}">Back to dashboard</a>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('page_documents') }}">Browse documents</a>
+      </div>
+    </div>
+  </div>
+</article>
+{% endblock %}

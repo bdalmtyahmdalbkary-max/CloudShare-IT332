@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% from "partials.html" import icon, file_badge, status_dot %}
+
+{% block title %}Dashboard{% endblock %}
+{% block eyebrow %}Overview{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+
+{% block content %}
+<section class="grid grid--stats" aria-label="Archive statistics">
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Documents</span>
+      <span class="stat-card__icon">{{ icon('file', 16) }}</span>
+    </div>
+    <p class="stat-card__value" id="stat-documents">—</p>
+    <p class="stat-card__foot"><span id="stat-today">—</span> uploaded today</p>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Storage used</span>
+      <span class="stat-card__icon">{{ icon('database', 16) }}</span>
+    </div>
+    <p class="stat-card__value" id="stat-storage">—</p>
+    <p class="stat-card__foot">stored in <span class="mono-sm" id="stat-bucket">—</span></p>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Cluster members</span>
+      <span class="stat-card__icon">{{ icon('server', 16) }}</span>
+    </div>
+    <p class="stat-card__value" id="stat-nodes">—</p>
+    <p class="stat-card__foot"><span id="stat-alive">—</span> reachable now</p>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Leading node</span>
+      <span class="stat-card__icon">{{ icon('crown', 16) }}</span>
+    </div>
+    <p class="stat-card__value" id="stat-leader">—</p>
+    <p class="stat-card__foot">priority <span id="stat-leader-prio">—</span> · term <span id="stat-term">—</span></p>
+  </article>
+</section>
+
+<section class="grid grid--2" style="margin-top:16px">
+  <div class="stack">
+    <article class="card">
+      <div class="card__head">
+        <div>
+          <h2>Upload a document</h2>
+          <p>Streamed to object storage, then verified with a read-back before it is listed.</p>
+        </div>
+        <span class="tag tag--mono">POST /upload</span>
+      </div>
+      <div class="card__body">
+        <form id="upload-form" novalidate>
+          <div class="upload-zone" id="dropzone">
+            <div class="upload-zone__icon">{{ icon('upload', 20) }}</div>
+            <h3>Drop a file here, or choose one</h3>
+            <p>Max {{ max_upload_mb }} MB · extension allow-list enforced server-side</p>
+            <div class="upload-zone__actions">
+              <button class="btn btn-primary btn-sm" type="button" id="browse-btn">{{ icon('upload', 15) }} Choose file</button>
+              <button class="btn btn-ghost btn-sm" type="submit" id="upload-submit" disabled>Upload to S3</button>
+            </div>
+            <input type="file" id="file-input" name="file" aria-label="Select a file to upload">
+            <div class="selected-file" id="selected-file">
+              <span class="file-badge file-badge--slate" id="selected-badge">FILE</span>
+              <span class="selected-file__name" id="selected-name"></span>
+              <span class="selected-file__meta" id="selected-size"></span>
+              <button class="btn btn-ghost btn-icon" type="button" id="clear-file" aria-label="Remove selected file">{{ icon('x', 14) }}</button>
+            </div>
+            <div class="progress" id="upload-progress"><div class="progress__bar" id="upload-bar"></div></div>
+          </div>
+
+          <details class="upload-details" style="margin-top:10px">
+            <summary class="tiny muted" style="cursor:pointer">Optional metadata</summary>
+            <div class="form-grid">
+              <div class="field">
+                <label for="doc-name">Display name</label>
+                <input type="text" id="doc-name" name="name" maxlength="80" placeholder="Defaults to the filename">
+              </div>
+              <div class="field">
+                <label for="doc-category">Category</label>
+                <select id="doc-category" name="category">
+                  {% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="field field--full">
+                <label for="doc-description">Description</label>
+                <textarea id="doc-description" name="description" maxlength="240" placeholder="What is this document?"></textarea>
+              </div>
+            </div>
+          </details>
+        </form>
+
+        <div class="banner" style="margin-top:14px" id="upload-result" hidden></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head">
+        <div>
+          <h2>Recent uploads</h2>
+          <p>Newest first, read from stored metadata.</p>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('page_documents') }}">All documents {{ icon('external', 13) }}</a>
+      </div>
+      <div class="card__body card__body--flush">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Document</th>
+                <th>Category</th>
+                <th>Size</th>
+                <th>Uploaded</th>
+                <th>Node</th>
+              </tr>
+            </thead>
+            <tbody id="recent-body">
+              <tr><td colspan="5"><div class="skeleton skeleton-line" style="margin:14px"></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <div class="stack">
+    <article class="card">
+      <div class="card__head">
+        <div>
+          <h2>Distributed cluster</h2>
+          <p>Bully leader election between independent containers.</p>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('page_monitoring') }}">Monitor</a>
+      </div>
+      <div class="card__body">
+        <div class="cluster-map" id="cluster-map">
+          <div class="node-tile">
+            <div class="node-tile__head"><span class="node-tile__name">Node 1</span><span class="node-tile__prio">P10</span></div>
+            <div class="node-tile__role node-tile__role--follower">Loading…</div>
+          </div>
+          <span class="cluster-link" aria-hidden="true"></span>
+          <div class="node-tile">
+            <div class="node-tile__head"><span class="node-tile__name">Node 2</span><span class="node-tile__prio">P20</span></div>
+            <div class="node-tile__role node-tile__role--follower">Loading…</div>
+          </div>
+        </div>
+        <p class="tiny muted" id="single-node-hint" style="margin-top:10px" hidden></p>
+        <div class="divider"></div>
+        <dl class="kv">
+          <dt>Election state</dt><dd id="cluster-state">—</dd>
+          <dt>Current term</dt><dd class="mono" id="cluster-term">—</dd>
+          <dt>Last leader change</dt><dd id="cluster-changed">—</dd>
+        </dl>
+        <div class="banner banner--warn tiny" style="margin-top:12px" id="split-brain-note" hidden>
+          {{ icon('alert', 14) }}<span id="split-brain-text"></span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head"><div><h2>Storage health</h2><p>Bucket reachability and credential source.</p></div></div>
+      <div class="card__body">
+        <div class="spread" style="margin-bottom:10px">
+          <span class="tiny muted">Object storage</span>
+          <span id="storage-pill">{{ status_dot(false, 'Checking') }}</span>
+        </div>
+        <dl class="kv">
+          <dt>Bucket</dt><dd class="mono" id="storage-bucket">—</dd>
+          <dt>Backend</dt><dd id="storage-backend">—</dd>
+          <dt>Credentials</dt><dd id="storage-credentials">—</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head"><div><h2>By category</h2><p>Distribution of stored documents.</p></div></div>
+      <div class="card__body" id="category-bars">
+        <p class="tiny muted">Loading…</p>
+      </div>
+    </article>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

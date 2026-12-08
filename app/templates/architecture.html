@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "partials.html" import icon %}
+
+{% block title %}Architecture{% endblock %}
+{% block eyebrow %}Reference{% endblock %}
+{% block heading %}System architecture{% endblock %}
+
+{% block content %}
+<div class="grid grid--2">
+  <div class="stack">
+    <article class="card">
+      <div class="card__head"><div><h2>Request path</h2><p>How an upload reaches S3 and how both nodes read it back.</p></div></div>
+      <div class="card__body">
+        <div class="code-block">
+<span class="c"># browser → container → bucket</span>
+POST /upload  <span class="c">(multipart/form-data)</span>
+   │
+   ├─ validate       extension · size · filename · MIME
+   ├─ boto3          upload_fileobj → s3://<span class="k">BUCKET</span>/documents/&lt;id&gt;/&lt;name&gt;
+   ├─ verify         head_object  → byte count must match
+   ├─ metadata       s3://<span class="k">BUCKET</span>/meta/&lt;id&gt;.json
+   └─ presign        get_object, expires in <span class="s">900s</span>
+
+GET /api/documents <span class="c">(either container)</span>
+   └─ list_objects_v2 meta/ → shared, identical answer</div>
+        <p class="tiny muted" style="margin-top:12px">Metadata lives in the bucket rather than in memory: that is exactly why node 2 can list a file uploaded through node 1.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head"><div><h2>Bully election message flow</h2><p>Two containers, real HTTP, no shared memory.</p></div></div>
+      <div class="card__body">
+        <div class="timeline">
+          <div class="timeline__item"><p class="timeline__title">Node 1 notices the leader is silent</p><p class="timeline__meta">heartbeat age &gt; FAILURE_TIMEOUT_SECONDS → confirm with GET /api/node/status</p></div>
+          <div class="timeline__item"><p class="timeline__title">ELECTION → higher priority peer</p><p class="timeline__meta">POST /internal/election · payload {term, candidate, priority}</p></div>
+          <div class="timeline__item"><p class="timeline__title">Higher peer answers OK and escalates</p><p class="timeline__meta">No further peer outranks it, so it claims the term</p></div>
+          <div class="timeline__item"><p class="timeline__title">COORDINATOR → every peer</p><p class="timeline__meta">POST /internal/coordinator · accepted only when the term is not stale</p></div>
+          <div class="timeline__item"><p class="timeline__title">Node 2 returns</p><p class="timeline__meta">Boot sync sees priority 20 &gt; 10 and starts a new term, reclaiming leadership</p></div>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <div class="stack">
+    <article class="card">
+      <div class="card__head"><div><h2>Runtime topology</h2><p>Ports, networks and the optional load balancer.</p></div></div>
+      <div class="card__body">
+        <dl class="kv">
+          <dt>Node 1</dt><dd><code>cloudstore-node1:5000</code> ↔ host <code>8000</code></dd>
+          <dt>Node 2</dt><dd><code>cloudstore-node2:5000</code> ↔ host <code>8001</code></dd>
+          <dt>Nginx (bonus)</dt><dd>host <code>80</code> → least_conn across both nodes</dd>
+          <dt>Network</dt><dd>Docker bridge <code>cloudstore-net</code></dd>
+          <dt>Shared state</dt><dd>Amazon S3 bucket (documents + metadata)</dd>
+          <dt>Identity</dt><dd>EC2 IAM instance profile, no keys in code</dd>
+          <dt>Workers</dt><dd><code>gunicorn --workers 1 --threads 16</code></dd>
+        </dl>
+        <div class="banner" style="margin-top:12px">
+          {{ icon('info', 15) }}<span>Leader election picks the coordinator. Load balancing distributes traffic. Both nodes serve requests — the follower keeps answering uploads.</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head"><div><h2>Failure model</h2><p>What this deployment tolerates, and what it does not.</p></div></div>
+      <div class="card__body">
+        <div class="kv">
+          <dt>Tolerated</dt><dd>Container crash, failed leader, restart of a node</dd>
+          <dt>Detected by</dt><dd>Heartbeat silence plus a direct status probe</dd>
+          <dt>Not tolerated</dt><dd>Loss of the EC2 host itself</dd>
+          <dt>Split brain</dt><dd>Possible for one round trip with two nodes; closed by the term guard</dd>
+        </div>
+        <div class="banner banner--warn" style="margin-top:12px">
+          {{ icon('alert', 15) }}<span>Two containers on one EC2 instance give container-level fault tolerance, not host-level. A second AZ would be required for that.</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head"><div><h2>Module boundaries</h2><p>The distributed layer never imports the document layer.</p></div></div>
+      <div class="card__body">
+        <div class="kv">
+          <dt><code>app/routes</code></dt><dd>HTTP contracts and status codes</dd>
+          <dt><code>app/services</code></dt><dd>S3 objects, metadata, statistics</dd>
+          <dt><code>app/distributed</code></dt><dd>Node state, Bully, heartbeat</dd>
+          <dt><code>app/utils</code></dt><dd>Validation, tokens, logging</dd>
+        </div>
+      </div>
+    </article>
+  </div>
+</div>
+{% endblock %}

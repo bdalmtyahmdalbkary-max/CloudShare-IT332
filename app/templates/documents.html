@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "partials.html" import icon, file_badge %}
+
+{% block title %}Documents{% endblock %}
+{% block eyebrow %}Workspace{% endblock %}
+{% block heading %}Documents{% endblock %}
+
+{% block content %}
+<article class="card">
+  <div class="card__head">
+    <div>
+      <h2>Archive</h2>
+      <p id="archive-caption">Loading documents from object storage…</p>
+    </div>
+    <div class="toolbar">
+      <span class="tag tag--mono" id="result-count">—</span>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('page_dashboard') }}">{{ icon('upload', 14) }} Upload</a>
+    </div>
+  </div>
+
+  <div class="card__body" style="border-bottom:1px solid var(--line)">
+    <div class="toolbar">
+      <div class="search-field">
+        {{ icon('search', 16) }}
+        <input type="search" id="search" placeholder="Search name, description or document id" aria-label="Search documents">
+      </div>
+      <select class="select-compact" id="filter-category" aria-label="Filter by category">
+        <option value="">All categories</option>
+        {% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
+      </select>
+      <select class="select-compact" id="filter-type" aria-label="Filter by file type">
+        <option value="">All types</option>
+        <option value=".pdf">PDF</option>
+        <option value=".docx">DOCX</option>
+        <option value=".xlsx">XLSX</option>
+        <option value=".csv">CSV</option>
+        <option value=".png">PNG</option>
+        <option value=".jpg">JPG</option>
+        <option value=".zip">ZIP</option>
+      </select>
+      <button class="btn btn-ghost btn-sm" type="button" id="reset-filters">{{ icon('refresh', 14) }} Reset</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Document</th>
+          <th>Category</th>
+          <th>Type</th>
+          <th>Size</th>
+          <th>Uploaded</th>
+          <th>Node</th>
+          <th aria-label="Actions"></th>
+        </tr>
+      </thead>
+      <tbody id="documents-body">
+        <tr><td colspan="7"><div class="skeleton skeleton-line" style="margin:16px"></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+</article>
+
+<section class="grid grid--3" style="margin-top:16px" id="archive-summary">
+  <article class="card"><div class="card__body">
+    <p class="stat-card__label">Documents</p>
+    <p class="stat-card__value" id="sum-count">—</p>
+  </div></article>
+  <article class="card"><div class="card__body">
+    <p class="stat-card__label">Total size</p>
+    <p class="stat-card__value" id="sum-size">—</p>
+  </div></article>
+  <article class="card"><div class="card__body">
+    <p class="stat-card__label">Largest document</p>
+    <p class="stat-card__value" id="sum-largest" style="font-size:1.05rem">—</p>
+  </div></article>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/documents.js') }}"></script>
+{% endblock %}

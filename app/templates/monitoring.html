@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% from "partials.html" import icon, status_dot %}
+
+{% block title %}Monitoring{% endblock %}
+{% block eyebrow %}Cluster{% endblock %}
+{% block heading %}Distributed monitoring{% endblock %}
+
+{% block content %}
+<div class="spread" style="margin-bottom:14px; flex-wrap:wrap; gap:10px">
+  <p class="tiny muted" id="watch-caption">Watching the cluster…</p>
+  <div class="toolbar">
+    <button class="btn btn-ghost btn-sm" type="button" id="btn-seed" title="Populate an empty archive with real sample objects">{{ icon('database', 14) }} Seed archive</button>
+    <button class="btn btn-primary btn-sm" type="button" id="btn-election">{{ icon('refresh', 14) }} Force election</button>
+  </div>
+</div>
+
+<article class="card">
+  <div class="card__head">
+    <div>
+      <h2>Cluster state</h2>
+      <p id="cluster-subtitle">Bully algorithm between two independent containers.</p>
+    </div>
+    <span class="tag" id="cluster-status-tag">—</span>
+  </div>
+  <div class="metric-strip" id="metric-strip">
+    <div class="metric-strip__cell">
+      <p class="metric-strip__label">Leader</p>
+      <p class="metric-strip__value" id="m-leader">—</p>
+    </div>
+    <div class="metric-strip__cell">
+      <p class="metric-strip__label">Election term</p>
+      <p class="metric-strip__value" id="m-term">—</p>
+    </div>
+    <div class="metric-strip__cell">
+      <p class="metric-strip__label">Election state</p>
+      <p class="metric-strip__value" id="m-state">—</p>
+    </div>
+    <div class="metric-strip__cell">
+      <p class="metric-strip__label">Heartbeat age</p>
+      <p class="metric-strip__value" id="m-heartbeat">—</p>
+    </div>
+  </div>
+  <div class="card__body">
+    <div class="cluster-map" id="member-map"></div>
+    <div class="banner banner--warn" style="margin-top:14px; display:none" id="split-note">
+      {{ icon('alert', 15) }}<span id="split-text"></span>
+    </div>
+  </div>
+</article>
+
+<section class="grid grid--2" style="margin-top:16px">
+  <div class="stack">
+    <article class="card">
+      <div class="card__head">
+        <div>
+          <h2>Peer nodes</h2>
+          <p>Self-reported state, fetched from each node's status endpoint.</p>
+        </div>
+      </div>
+      <div class="card__body card__body--flush">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Node</th>
+                <th>Role</th>
+                <th>Priority</th>
+                <th>Term</th>
+                <th>Last seen</th>
+                <th>Reachable</th>
+              </tr>
+            </thead>
+            <tbody id="peer-body">
+              <tr><td colspan="6"><div class="skeleton skeleton-line" style="margin:14px"></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head">
+        <div>
+          <h2>Coordination log</h2>
+          <p>ELECTION, OK, COORDINATOR and HEARTBEAT frames observed by this node.</p>
+        </div>
+        <span class="tag tag--mono" id="log-count">—</span>
+      </div>
+      <div class="card__body card__body--flush">
+        <div class="log" id="log-body">
+          <p class="tiny muted" style="padding:16px">Loading frames…</p>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <div class="stack">
+    <article class="card">
+      <div class="card__head"><div><h2>Heartbeat supervisor</h2><p>Configured timers and liveness counters.</p></div></div>
+      <div class="card__body">
+        <dl class="kv">
+          <dt>Supervisor</dt><dd id="hb-running">—</dd>
+          <dt>Interval</dt><dd id="hb-interval">—</dd>
+          <dt>Failure timeout</dt><dd id="hb-timeout">—</dd>
+          <dt>Election timeout</dt><dd id="hb-election">—</dd>
+          <dt>Requests handled</dt><dd id="hb-requests">—</dd>
+          <dt>Uploads handled</dt><dd id="hb-uploads">—</dd>
+          <dt>Uptime</dt><dd id="hb-uptime">—</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head"><div><h2>Storage</h2><p>Where documents live for both nodes.</p></div></div>
+      <div class="card__body">
+        <div class="spread" style="margin-bottom:10px">
+          <span class="tiny muted">Bucket reachable</span>
+          <span id="storage-pill">—</span>
+        </div>
+        <dl class="kv">
+          <dt>Bucket</dt><dd class="mono" id="storage-bucket">—</dd>
+          <dt>Backend</dt><dd id="storage-backend">—</dd>
+          <dt>Credential source</dt><dd id="storage-source">—</dd>
+          <dt>Documents</dt><dd id="storage-docs">—</dd>
+          <dt>Total size</dt><dd id="storage-size">—</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head"><div><h2>How failover happens</h2><p>What the demo will show.</p></div></div>
+      <div class="card__body">
+        <div class="step-list">
+          <div class="step-item"><span class="step-item__num"></span><div class="step-item__body"><h3>Leader emits heartbeats</h3><p>Every 2 s the coordinator posts to its peer.</p></div></div>
+          <div class="step-item"><span class="step-item__num"></span><div class="step-item__body"><h3>Peer notices silence</h3><p>After 6 s without a heartbeat it probes the leader directly.</p></div></div>
+          <div class="step-item"><span class="step-item__num"></span><div class="step-item__body"><h3>Bully election runs</h3><p>The survivor escalates to higher priorities, finds none, and announces COORDINATOR.</p></div></div>
+          <div class="step-item"><span class="step-item__num"></span><div class="step-item__body"><h3>Returning node re-elects</h3><p>Node 2 boots, sees a lower-priority leader, and takes over in a new term.</p></div></div>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/monitoring.js') }}"></script>
+{% endblock %}

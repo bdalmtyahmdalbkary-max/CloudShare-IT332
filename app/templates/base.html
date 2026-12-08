@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="CloudStore — distributed cloud file management on AWS S3 with Bully leader election.">
+  <title>{% block title %}Dashboard{% endblock %} · CloudStore</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='images/favicon.svg') }}" type="image/svg+xml">
+</head>
+<body data-node="{{ node_id }}" data-page="{{ active_page }}">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 10a4 4 0 0 0-1-7.9A6 6 0 0 0 5.2 9 4.5 4.5 0 0 0 6 18h12a4 4 0 0 0 0-8z"/>
+            <path d="M12 12v5"/><path d="M9.5 14.5L12 12l2.5 2.5"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>CloudStore</strong>
+          <small>Distributed File Platform</small>
+        </span>
+      </div>
+
+      <nav class="sidebar__nav" aria-label="Primary">
+        <p class="nav-label">Workspace</p>
+        <a class="nav-item {{ 'is-active' if active_page == 'dashboard' }}" href="{{ url_for('page_dashboard') }}">
+          {{ icon('grid') }}<span>Dashboard</span>
+        </a>
+        <a class="nav-item {{ 'is-active' if active_page == 'documents' }}" href="{{ url_for('page_documents') }}">
+          {{ icon('file') }}<span>Documents</span>
+        </a>
+
+        <p class="nav-label">Cluster</p>
+        <a class="nav-item {{ 'is-active' if active_page == 'monitoring' }}" href="{{ url_for('page_monitoring') }}">
+          {{ icon('activity') }}<span>Monitoring</span>
+          <span class="nav-badge" id="nav-cluster-badge" hidden></span>
+        </a>
+        <a class="nav-item {{ 'is-active' if active_page == 'architecture' }}" href="{{ url_for('page_architecture') }}">
+          {{ icon('layers') }}<span>Architecture</span>
+        </a>
+
+        <p class="nav-label">Endpoints</p>
+        <a class="nav-item nav-item--quiet" href="/api/documents" target="_blank" rel="noopener">
+          {{ icon('terminal') }}<span>Documents API</span>{{ icon('external', 14) }}
+        </a>
+        <a class="nav-item nav-item--quiet" href="/api/monitoring" target="_blank" rel="noopener">
+          {{ icon('terminal') }}<span>Cluster API</span>{{ icon('external', 14) }}
+        </a>
+      </nav>
+
+      <div class="sidebar__footer">
+        <div class="node-card" id="sidebar-node">
+          <div class="node-card__head">
+            <span class="node-card__id">Node {{ node_id }}</span>
+            <span class="node-card__prio">P{{ node_priority }}</span>
+          </div>
+          <p class="node-card__role" id="sidebar-role">Connecting…</p>
+          <div class="node-card__meta">
+            <span id="sidebar-leader">Leader —</span>
+            <span id="sidebar-term">Term —</span>
+          </div>
+        </div>
+        <p class="sidebar__env">{{ environment|capitalize }} · {{ storage_backend|upper }} storage</p>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="topbar">
+        <button class="icon-btn topbar__menu" type="button" id="menu-toggle" aria-label="Open navigation" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>
+          </svg>
+        </button>
+
+        <div class="topbar__title">
+          <p class="topbar__eyebrow">{% block eyebrow %}Workspace{% endblock %}</p>
+          <h1>{% block heading %}Dashboard{% endblock %}</h1>
+        </div>
+
+        <div class="topbar__actions">
+          <span class="cluster-chip" id="cluster-chip" data-state="unknown">
+            <span class="cluster-chip__dot"></span>
+            <span id="cluster-chip-text">Cluster status</span>
+          </span>
+          <button class="icon-btn" type="button" id="btn-refresh" aria-label="Refresh data" title="Refresh data">
+            {{ icon('refresh', 18) }}
+          </button>
+          <div class="node-avatar" title="Served by node {{ node_id }}">N{{ node_id }}</div>
+        </div>
+      </header>
+
+      <main class="page" id="main-content">
+        {% block content %}{% endblock %}
+      </main>
+
+      <footer class="page-footer">
+        <span>CloudStore · IT332 Distributed Systems &amp; Cloud Computing</span>
+        <span class="page-footer__meta">
+          Node {{ node_id }} · served by <code>X-Served-By: {{ node_id }}</code>
+        </span>
+      </footer>
+    </div>
+  </div>
+
+  <div class="drawer-scrim" id="drawer-scrim" hidden></div>
+
+  <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='js/api.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
