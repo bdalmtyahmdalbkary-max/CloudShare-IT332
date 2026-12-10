@@ -22,7 +22,7 @@ def test_concurrent_uploads_all_succeed_with_unique_keys(client_factory, s3_stub
     with ThreadPoolExecutor(max_workers=8) as pool:
         responses = list(pool.map(lambda i: _upload(client_factory, i), range(8)))
 
-    assert all(response.status_code == 201 for response in responses)
+    assert all(response.status_code == 200 for response in responses)
     keys = {response.get_json()["object_key"] for response in responses}
     assert len(keys) == 8, "object keys must not collide"
 
@@ -49,7 +49,7 @@ def test_one_failed_request_does_not_break_the_batch(client_factory, s3_stub):
         responses = list(pool.map(lambda i: _upload(client_factory, i), range(4)))
 
     statuses = sorted(response.status_code for response in responses)
-    assert statuses.count(201) == 3
+    assert statuses.count(200) == 3
     assert statuses.count(503) == 1
 
 
@@ -60,7 +60,7 @@ def test_uploads_are_counted_per_process(client):
             data={"file": (io.BytesIO(b"payload"), f"count-{index}.txt")},
             content_type="multipart/form-data",
         )
-        assert response.status_code == 201
+        assert response.status_code == 200
 
     stats = client.get("/upload/stats").get_json()
     assert stats["uploads_this_process"] >= 3

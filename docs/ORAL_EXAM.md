@@ -185,9 +185,11 @@ I/O well; CPU-bound work would need separate processes.
 
 ## HTTP
 
-**36. When do you return 201, 400, 413, 415, 503 and 500?**
-201 for a created object, 400 for an invalid request, 413 for oversize bodies, 415 for disallowed types,
-503 when S3 is temporarily unreachable, and 500 when the server itself failed.
+**36. When do you return 200, 400, 413, 415, 503 and 500?**
+200 when the object is stored and `head_object` verified it — the brief names 200 as the correct success
+code, so we return 200 rather than the REST-style 201. 400 for an invalid request such as an empty file,
+413 for oversize bodies, 415 for disallowed types, 503 when S3 is temporarily unreachable, and 500 when the
+server itself failed (including a stored size that does not match what was uploaded).
 
 ## Load balancing and Nginx
 

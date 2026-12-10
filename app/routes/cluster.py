@@ -8,6 +8,7 @@ from flask import Blueprint, jsonify, request
 from app.config import Config
 from app.services import election_service
 from app.services.node_service import node_service
+from app.utils.json_safe import finite_or_none
 from app.utils.security import internal_only
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,9 @@ def _node_payload() -> list[dict]:
         "role": state["role"],
         "alive": True,
         "is_local": True,
-        "heartbeat_age_seconds": round(node_service.leader_age(), 3),
+        # Infinite age (no beat yet) must not become the invalid JSON token
+        # `Infinity`; null is the honest spelling and the client shows a dash.
+        "heartbeat_age_seconds": finite_or_none(node_service.leader_age(), 3),
     }
     peers = [
         {
@@ -50,7 +53,7 @@ def node_status():
             "leader_id": state["leader_id"],
             "term": state["term"],
             "election_state": state["election_state"],
-            "heartbeat_age_seconds": round(node_service.leader_age(), 3),
+            "heartbeat_age_seconds": finite_or_none(node_service.leader_age(), 3),
             "is_leader": node_service.is_leader(),
             "peers": state["peers"],
         }

@@ -1,98 +1,87 @@
-# Requirement compliance matrix
+# Requirement compliance matrix — IT332 final project
 
-Statuses describe what was **executed in this workspace**, not what the code is capable of.
+Source of truth: `متطلبات المشروع النهائي لمادة الأنظمة الموزعة والحوسبة السحابية (IT332)` — one page, ten
+numbered requirements. This file maps each one to the code that implements it and to a command that was
+**actually executed in this workspace**.
 
 | Status | Meaning |
 |--------|---------|
 | **PASS** | A command was run here and produced the expected output. |
-| **PARTIAL** | The core mechanism is implemented and exercised, but one clause of the requirement could not be executed here. |
-| **NOT VERIFIED** | The implementation and instructions exist, but the environment had no Docker daemon or AWS account, so the claim is deliberately withheld. |
+| **PARTIAL** | The mechanism is implemented and exercised, but one clause could not be executed here. |
+| **NOT VERIFIED** | Implementation and instructions exist, but this environment had no AWS account / no Docker daemon, so the claim is withheld. |
 
-The audit environment had **no Docker binary and no AWS credentials**. Anything labelled `NOT VERIFIED`
-below is honest reporting, and `docs/DEPLOYMENT.md` gives the exact commands to convert it into a PASS on
-the real instance.
-
-## Test evidence behind this matrix
+## Executed evidence in this workspace
 
 ```
 $ python -m pytest -q
-68 passed in 0.42s
-```
+89 passed
 
-| File | Tests | Covers |
-|------|-------|--------|
-| `tests/test_security_config.py` | 19 | placeholder/weak token rejection, bucket-name rules, peer priorities, production fail-fast, credential scan |
-| `tests/test_upload.py` | 11 | upload success, presign failure, classified storage errors, verification mismatch, headers |
-| `tests/test_validation.py` | 8 | extension, size, empty file, traversal, content types |
-| `tests/test_election.py` | 16 | Bully escalation, term ordering, conflict tie-break, restart protection |
-| `tests/test_heartbeat.py` | 11 | beat acceptance, stale-term rejection, timeout recovery, stalled election |
-| `tests/test_concurrency.py` | 3 | parallel uploads, unique keys, failure isolation, counter accuracy |
-
-```
 $ python scripts/verify_cluster.py
-9/9 integration checks passed
+9/9 integration checks passed        # two real OS processes, SIGKILL the leader, 3.0 s takeover
+
+$ python scripts/verify_storage.py
+15/15 storage checks passed          # real boto3 PUT → head_object → list → presigned read
 ```
 
-The verifier starts two real OS processes, kills the leader with `SIGKILL`, and observes takeover in ~4 s
-with a 3 s failure timeout.
+`verify_storage.py` runs two Flask node processes against a live S3-compatible endpoint, uploads through
+`POST /upload`, then reads the object back with a **separate** boto3 client that the application never
+touches. It also proves node2 sees the key node1 wrote, and that a rejected file never reaches storage.
+`verify_cluster.py` proves election, heartbeat detection, automatic takeover, and rejoin-as-follower over
+real HTTP.
 
 ## Matrix
 
-| # | Requirement (PDF) | Implementation | Evidence | Status |
-|---|------------------|----------------|----------|--------|
-| 1 | Flask app with `/upload` using boto3 to S3, returning a link | `app/routes/upload.py`, `app/services/s3_service.py` | `tests/test_upload.py` 8 tests, 201 + `verified_in_s3` | **PARTIAL** — endpoint and boto3 call real, S3 stubbed in tests |
-| 1 | File visibly present in the S3 bucket during the demo | same, plus presigned `download_url` | `verification: head_object metadata matched content length` | **NOT VERIFIED** — needs a bucket |
-| 1 | Private download instead of public object | Block Public Access, `presigned_url()` | 15-minute TTL URL, no public ACL in policy | **PASS** (code) |
-| 2 | S3 bucket + IAM Role on EC2, no access keys in code | `iam/ec2-s3-least-privilege.json`, `boto3.client("s3")` with no arguments | `grep -rn "AKIA" .` → no matches | **PASS** (source is key-free) |
-| 2 | Role actually assumed on the instance | `docs/DEPLOYMENT.md` §3–5 | `aws sts get-caller-identity` → `:assumed-role/CloudShareEC2S3Role/...` | **NOT VERIFIED** — no AWS account |
-| 2 | Container can reach IMDSv2 (hop limit 2) | `DEPLOYMENT.md` §3 `--metadata-options`, §5 in-container check | token `200` + `credential_source: instance-role` | **NOT VERIFIED** — no EC2; documented, not run |
-| 2 | Internal token is a real secret in production | `Config.token_is_weak()`, `create_app` fail-fast | 19 config tests: placeholder + short token rejected | **PASS** |
-| 2 | Internal token never returned to clients | no route reads `INTERNAL_TOKEN` | `403 {"error":"forbidden"}` only | **PASS** |
-| 3 | Dockerfile for the Flask app | `Dockerfile` — python:3.12-slim, non-root UID 10001, health check | file reviewed; `docker build` not runnable here | **PARTIAL** — image defined, build unexecuted |
-| 3 | Port mapping understood, e.g. `8000:5000` | `docker-compose.yml` `8000:5000`, `8001:5000` | mapping declared and documented | **PARTIAL** — declared, not executed |
-| 3 | One process per container (correctness invariant) | `Dockerfile` `--workers 1 --threads 16` | defect found and fixed — 2 workers split election state | **PASS** (code) |
-| 4 | Deploy container on Ubuntu EC2, Security Groups open the route | `docs/DEPLOYMENT.md` §2–4 | runbook: 22 self-IP, 80 public, 8000–8001 self-IP, 5000 never published | **NOT VERIFIED** — no instance |
-| 5 | Two instances as two containers on one EC2 | `docker-compose.yml` node1 + node2 on `cloudshare-net` | compose defines both services | **PARTIAL** — topology defined, not started |
-| 5 | Leader election (Bully) | `app/services/election_service.py` | `tests/test_election.py` 16 tests + real HTTP frames in verifier | **PASS** |
-| 5 | Control transfers automatically when the master stops | `heartbeat_service.py` → `run_election("heartbeat-timeout")` | `verify_cluster.py`: leader after `SIGKILL` in 4.0 s | **PASS** (real processes, not containers) |
-| 5 | Fault tolerance explained honestly | §17 README, `ORAL_EXAM.md` | timeout ≠ certainty, no quorum, host is SPOF | **PASS** |
-| 5 | Peer priorities actually configured | `PEER_PRIORITIES` env + `Config.validate()` | defect found: comparison was dead; verifier asserts `priority=20` | **PASS** |
-| 6 | Concurrent uploads via multithreading | Gunicorn 1 × 16 threads, `RLock`-guarded state | `tests/test_concurrency.py` 3 tests: 8 threads → 8 unique keys | **PASS** |
-| 6 | Extension and size validation | `app/utils/validators.py` | `tests/test_validation.py` 8 tests | **PASS** |
-| 6 | Correct status codes | 201 / 400 / 413 / 415 / 500 / 503 | each asserted in `test_upload.py` and `test_validation.py` | **PASS** |
-| 6 | Upload success is not masked by a presign failure | `app/routes/upload.py` best-effort link | 201 + `download_url_available: false` + `warning` | **PASS** |
-| 6 | Storage errors classified without leaking internals | `S3Service._classify()` → `reason` | 503 body has no ARN/bucket; asserted in tests | **PASS** |
-| 7 | `README.md` with run steps | `README.md` §8–§10, §20 | commands reviewed for this environment | **PASS** |
-| 7 | Clear role distribution among three students | `README.md` §25 | three disjoint workstreams with file ownership | **PASS** |
-| 8 | No slides; live demo + verbal Q&A | `docs/DEMO.md`, `docs/ORAL_EXAM.md` | 12-minute script, 46 answers incl. the audit defects | **PASS** |
-| 9 | Deliver source + Dockerfile + README before discussion | repository + archive | `cloudshare-it332.zip` in the delivery folder | **PASS** |
-| 9 | Terminate EC2, delete bucket afterwards | `scripts/cleanup.sh` | typed `yes` per step, instance `i-` format + Name-tag check, bucket name must be retyped, version purge | **PASS** (safety design) |
-| 10 | Bonus: load balancing between both instances | `nginx/nginx.conf` + compose `bonus` profile | `least_conn`, `max_fails=3`, `/internal/` blocked | **NOT VERIFIED** — no Docker here |
+| ID | Exact requirement (PDF) | Required implementation | Existing status | Required action | Verification method |
+|----|------------------------|-------------------------|-----------------|-----------------|---------------------|
+| R1 | Flask app with `/upload` that uses **boto3** to upload directly to S3 and returns the link; graded by showing the file inside the bucket | `app/routes/upload.py` (`S3Service.upload` → `head_object` verify → presigned URL), `app/services/s3_service.py` | Implemented and executed | none | `tests/test_upload.py` (11) + `verify_storage.py` upload/head_object/presigned checks — **PASS** |
+| R1a | The object is genuinely present in the bucket, proven independently | `list_objects` + console bucket inspector + `S3Service.verify()` | Implemented and executed against a real S3 API | Replace the lab endpoint with the real bucket for the graded demo | `verify_storage.py`: independent `head_object` ContentLength match, listing contains key, bytes round-trip — **PASS** (lab endpoint; real AWS bucket: **NOT VERIFIED**) |
+| R1b | The returned link works and the object is not public | `presigned_url()` 15-min TTL, Block Public Access in runbook | Implemented and executed | none | `verify_storage.py` fetches the object through the presigned URL and compares bytes — **PASS** |
+| R2 | Create an S3 bucket and attach an **IAM Role** to EC2, with **no access keys in code** | `iam/ec2-s3-least-privilege.json`, `S3Service` calls `boto3.client("s3")` with no credential arguments | Implemented; role attachment not executable here | Attach `CloudShareEC2Profile` to the instance | Source scan `grep -rn "AKIA" app/ scripts/ wsgi.py` → no matches — **PASS** (code); `aws sts get-caller-identity` → `assumed-role` — **NOT VERIFIED** (no EC2) |
+| R2a | The role is least-privilege, not `s3:*` | policy: `ListBucket` on bucket, `Put/Get/DeleteObject` on `uploads/*`, deny non-TLS | Implemented | Render with the real bucket name | `tests/test_security_config.py` + policy review — **PASS** (review); rendered policy vs live role — **NOT VERIFIED** |
+| R3 | Wrap Flask in Docker with a `Dockerfile` | `Dockerfile` (python:3.12-slim, non-root UID 10001, health check, 1 worker × 16 threads) | Implemented; no daemon here | `docker build` on the host | file exists, `docker build` **NOT VERIFIED** (no Docker daemon in this environment) |
+| R3a | Understand port mapping such as `-p 8000:5000` | `docker-compose.yml`: `8000:5000`, `8001:5000`; container binds `0.0.0.0:5000` | Implemented and documented | none | mapping declared; live `docker ps` — **NOT VERIFIED** (no daemon) |
+| R4 | Run the container on Ubuntu **EC2** and open the paths with Security Groups | `docs/DEPLOYMENT.md` runbook (22 self-IP, 80 public, 8000–8001 self-IP, 5000 never published) | Documented; not executable here | Execute the runbook on the instance | runbook review — **NOT VERIFIED** (no AWS) |
+| R5 | Run **two** app instances as two Docker containers on the same EC2 | compose services `node1`, `node2` on `cloudshare-net` | Implemented; two **real processes** exercised, containers not | `docker compose up -d` on the host | `verify_cluster.py` two-process topology — **PARTIAL** (processes PASS, containers NOT VERIFIED) |
+| R5a | Implement a simple leader election such as **Bully** | `app/services/election_service.py`: ELECTION / OK / COORDINATOR over HTTP, term ordering, tie-break | Implemented and executed | none | `tests/test_election.py` (16) + real frames in `verify_cluster.py` — **PASS** |
+| R5b | If the master stops, control moves automatically (**fault tolerance**) | `heartbeat_service.py`: follower timeout → `run_election("heartbeat-timeout")`; boot term sync; stalled-election recovery | Implemented and executed | none | `verify_cluster.py` SIGKILL → survivor leader in ~3.0 s, restarted node rejoins as follower — **PASS** |
+| R5c | The Bully comparison uses real priorities | `PEER_PRIORITIES` + `Config.validate()` refuses to boot without them | Implemented and executed | none | verifier asserts node1 knows peer priority 20 — **PASS** |
+| R6 | Flask handles **multiple concurrent uploads** (multithreading) | Gunicorn `--workers 1 --threads 16`; `threading.RLock` around node state; per-thread request context | Implemented and executed | none | `tests/test_concurrency.py`: 8 threads → 8 distinct keys, one failure isolated — **PASS** |
+| R6a | Validate extension and size | `app/utils/validators.py` (allowlist, size, empty, traversal) | Implemented and executed | none | `tests/test_validation.py` (8) — **PASS** |
+| R6b | Return the **correct status codes** (e.g. 400 and 200) | success **200**, 400 invalid/empty, 413 oversize, 415 type, 500 verification mismatch, 503 storage | Implemented and executed | none | asserted per case in `test_upload.py`, `test_validation.py`; live 200/415/400 in `verify_storage.py` — **PASS** |
+| R6c | A missing download link must not hide a stored file | best-effort presign; 200 + `download_url_available: false` + warning | Implemented and executed | none | `test_presign_failure_still_reports_a_successful_upload` — **PASS** |
+| R6d | Storage errors do not leak ARNs, buckets or credentials | `_classify()` → `reason` codes only | Implemented and executed | none | `test_storage_failure_reports_a_reason_without_internals` — **PASS** |
+| R7 | `README.md` explaining how to run the project | `README.md` §1–§14 | Implemented | none | reviewed; every command labelled by what it needs — **PASS** (documentation) |
+| R7a | Clear distribution of roles among the three students | `README.md` §25 and `docs/COMPLIANCE.md` §Roles | Implemented | Put the real names in before submission | review — **PASS** (to be personalised) |
+| R8 | No presentation slides; live demo + verbal Q&A (partial failure, EC2 vs S3, …) | `docs/DEMO.md` (12-minute console-driven script), `docs/ORAL_EXAM.md` (42 answers) | Implemented | Rehearse | review — **PASS** (documents); rehearsal is the student's step |
+| R8a | Console that makes the mechanisms demonstrable on screen | `app/routes/console.py`, `templates/console.html`, `static/console.css`, `static/console.js` | Implemented and executed | none | `tests/test_console.py` (10) — **PASS** |
+| R9 | Submit source + `Dockerfile` + `README.md` before the discussion | `cloudshare-it332-submission.zip` | Implemented | Upload to the course | archive built + `unzip -l` verified — **PASS** |
+| R9a | Terminate EC2 and delete the bucket immediately after the discussion | `scripts/cleanup.sh` (typed confirmation, name-tag guard, version purge) | Implemented | Run once, after the demo | script review — **PASS** (safety design); execution **NOT VERIFIED** (no AWS) |
+| R10 | **Bonus +2:** load balancing between the two instances (e.g. Nginx) | `nginx/nginx.conf` (`least_conn`, `max_fails`, `/internal/` blocked), compose `bonus` profile | Implemented; no daemon here | `docker compose --profile bonus up -d` | config review — **NOT VERIFIED** (no Docker daemon) |
 
-## Score
+## What was actually executed here vs. what is documented
 
-Roughly **8 of 10 PDF requirements are fully demonstrated in code and tests**, one is partially
-demonstrated (S3 upload with stubbed storage), and every AWS- or Docker-dependent row remains
-**NOT VERIFIED** until run on the real host. The bonus item is configured but not executed.
+| Claim | Status in this workspace |
+|-------|--------------------------|
+| 89 unit/endpoint tests | **PASS** — `89 passed` |
+| Real HTTP Bully election and SIGKILL takeover | **PASS** — 9/9, takeover in 3.0 s |
+| Real S3 API upload, independent head_object, listing, presigned read, cross-node visibility | **PASS** — 15/15 against an S3-compatible endpoint |
+| Console renders leader/term/nodes/frames/upload proof/bucket listing | **PASS** — route and contract tests |
+| Docker build, compose topology, port mapping, Nginx distribution | **NOT VERIFIED** — no Docker daemon available here |
+| Real AWS bucket, IAM role assumption, IMDSv2 hop limit, EC2 reachability | **NOT VERIFIED** — no AWS account here |
+| Cleanup script execution | **NOT VERIFIED** — would destroy real resources |
 
-This is deliberately **not** reported as 100% compliance: a 100% claim would require executed evidence of a
-live S3 upload, a real container build, and a real EC2 deployment, and none of those were possible in this
-audit environment.
+## Role distribution (fill in the student names)
 
-## What must be executed on the real environment
+| Student | Owns | Files they must be able to explain |
+|---------|------|-----------------------------------|
+| 1 — Backend & storage | `/upload`, boto3, validation, threads | `app/routes/upload.py`, `app/services/s3_service.py`, `app/utils/validators.py`, `tests/test_upload.py`, `tests/test_validation.py`, `tests/test_concurrency.py` |
+| 2 — Cloud & containers | S3/IAM/EC2, Docker, networking, bonus balancer | `Dockerfile`, `docker-compose.yml`, `iam/`, `nginx/`, `docs/DEPLOYMENT.md`, `scripts/cleanup.sh` |
+| 3 — Distributed systems | Bully, heartbeats, failover, console | `app/services/election_service.py`, `heartbeat_service.py`, `node_service.py`, `app/routes/console.py`, `templates/`, `static/`, `tests/test_election.py`, `tests/test_heartbeat.py`, `scripts/verify_cluster.py` |
 
-| To convert to PASS | Command |
-|--------------------|---------|
-| Docker build | `docker build -t cloudshare-node:latest .` |
-| Two containers | `docker compose up -d && docker compose ps` |
-| Port mapping | `curl -i localhost:8000/healthz` → `X-Served-By: node1` |
-| Real failover in containers | `./scripts/test_cluster.sh ./README.md` |
-| Live S3 proof | `aws s3api head-object --bucket $S3_BUCKET --key <object_key>` |
-| IAM role proof | `aws sts get-caller-identity` |
-| Nginx bonus | `docker compose --profile bonus up -d`, repeat `curl` → two `X-Served-By` values |
+Every student must be able to trace one request: browser → Flask node → S3 → `head_object` → response.
 
 ## Definition of done applied here
 
-A requirement is reported as PASS only when a command produced the expected output in this workspace.
-Anything needing a cloud account or a container runtime is labelled, never silently asserted — the same
-standard the oral examination applies.
+A row is `PASS` only when a command produced the expected output in this workspace. Anything requiring a
+cloud account or a container runtime is labelled, never silently asserted — the same standard the oral
+examination applies.

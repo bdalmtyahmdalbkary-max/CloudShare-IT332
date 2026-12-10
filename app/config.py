@@ -89,6 +89,11 @@ class Config:
     S3_BUCKET = os.environ.get("S3_BUCKET", "")
     S3_REGION = os.environ.get("AWS_REGION", "us-east-1")
     S3_PREFIX = os.environ.get("S3_PREFIX", "uploads/")
+    # Optional S3-compatible endpoint (MinIO, LocalStack, moto server). Empty
+    # means the real AWS S3 endpoint, which is what EC2 uses. This exists so the
+    # storage path can be executed and verified without an AWS account, and it is
+    # also how an offline lab or a local demo runs.
+    S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "").strip()
 
     # Heartbeat timing. The failure timeout must be a clear multiple of the
     # interval so a single delayed packet cannot trigger a false election.
@@ -138,6 +143,12 @@ class Config:
         for peer in cls.PEERS:
             if peer not in cls.PEER_PRIORITIES:
                 problems.append(f"PEER_PRIORITIES is missing an entry for peer '{peer}'")
+
+        if cls.S3_ENDPOINT_URL and not cls.S3_ENDPOINT_URL.startswith(("http://", "https://")):
+            problems.append(
+                f"S3_ENDPOINT_URL '{cls.S3_ENDPOINT_URL}' must be an http(s) URL, "
+                "or be left empty to use AWS S3"
+            )
 
         if cls.FAILURE_TIMEOUT < cls.HEARTBEAT_INTERVAL * 2:
             problems.append(

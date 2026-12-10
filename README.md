@@ -7,8 +7,10 @@ uploaded to a private Amazon S3 bucket through boto3 with an EC2 IAM Role (no ke
 nodes elect a coordinator with the **Bully algorithm**, detect leader failure through **heartbeats**,
 and re-elect automatically.
 
-> Companion web console: this repository also ships a hosted control-plane dashboard (React + FastAPI)
-> that visualises the same election and storage contract. The academic deliverable is this directory.
+> The system ships a **server-rendered operations console** served by the same Flask process
+> (`http://<host>:8000/`). It shows the elected coordinator, every node with its Bully priority, the real
+> ELECTION/OK/COORDINATOR/HEARTBEAT frames, the upload proof, and a live listing of the bucket — so the
+> whole demonstration happens on one screen instead of in terminal scrollback.
 
 ---
 
@@ -186,6 +188,30 @@ aws s3api put-bucket-encryption --bucket "$BUCKET" \
 Keep Block Public Access **on**. Downloads use a 15-minute presigned URL generated server-side, so no
 object is ever anonymously readable.
 
+### 12.1 Running the storage path without an AWS account (lab / rehearsal)
+
+`S3_ENDPOINT_URL` points the same boto3 code at any S3-compatible service. Empty means real AWS S3, which
+is what EC2 uses; setting it changes no application code and no IAM behaviour.
+
+```bash
+pip install -r requirements-dev.txt      # moto is test-only, never in the image
+python -m moto.server -p 9100 &          # an S3 API on loopback
+
+export AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing   # throwaway lab values
+export S3_ENDPOINT_URL=http://127.0.0.1:9100
+export S3_BUCKET=cloudshare-it332-lab
+aws --endpoint-url "$S3_ENDPOINT_URL" s3api create-bucket --bucket "$S3_BUCKET"
+python -m flask --app wsgi run --port 5000
+```
+
+Then the console at `http://localhost:5000/` uploads, verifies and lists exactly as it does against AWS.
+`python scripts/verify_storage.py` automates the full proof (15 checks) including an independent
+`head_object` and a presigned read. Say clearly in the discussion that only the storage *backend* was
+substituted, never the code path.
+
+The IAM role is irrelevant to this mode on purpose: lab endpoints authenticate with the throwaway values
+above, and those values exist only in your shell, never in the repository or the image.
+
 ## 13. IAM Role setup
 
 ```bash
@@ -305,7 +331,7 @@ curl http://localhost:8000/readyz
 
 | Method | Path | Purpose | Success |
 |--------|------|---------|---------|
-| POST | `/upload` | multipart `file` field; validate → S3 put → `head_object` verify | 201 |
+| POST | `/upload` | multipart `file` field; validate → S3 put → `head_object` verify | **200** |
 | GET | `/node/status` | this node's role, term, heartbeat age, peers | 200 |
 | GET | `/cluster/status` | observer view: leader, term, nodes, message log | 200 |
 | GET | `/leader` | current coordinator and whether it is local | 200 |
@@ -321,10 +347,21 @@ curl http://localhost:8000/readyz
 `download_url` and `download_url_available`. All responses carry `X-Served-By` and `X-Node-Priority`.
 
 The upload is complete once the object is verified in S3. If the presigned link cannot be generated
-afterwards, the response is still **201** with `download_url_available: false` and a `warning`, because the
+afterwards, the response is still **200** with `download_url_available: false` and a `warning`, because the
 file genuinely is stored — reporting 503 there would wrongly tell the operator to upload again. Storage
 failures return **503** with a classified `reason` (`connectivity`, `no_credentials`, `bucket_missing`,
 `access_denied`) and no bucket, ARN or credential detail.
+
+Success is **200, not 201**, because requirement 6 of the brief names `200` and `400` as the correct codes
+it grades. The body still carries `"status": "uploaded"`, so the result is machine-readable.
+
+### 15a. Console and inspection endpoints
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/` | operations console (cluster, upload, bucket inspector) |
+| GET | `/api/state` | aggregated cluster + storage + recent-upload view the console polls |
+| GET | `/api/objects` | live bucket listing under `S3_PREFIX`, newest first, with presigned links |
 
 Example:
 
@@ -408,8 +445,9 @@ adopts the current coordinator. Or run `./scripts/test_cluster.sh` for the scrip
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest -q                                 # 68 unit + endpoint tests, S3 stubbed
+pytest -q                                 # 89 unit + endpoint tests, S3 stubbed
 python scripts/verify_cluster.py          # real two-process cluster, no Docker needed
+python scripts/verify_storage.py          # real S3-API upload/verify/list, no AWS account
 ./scripts/test_cluster.sh ./README.md     # live two-container walkthrough (needs Docker)
 ```
 
@@ -433,11 +471,11 @@ environment could not execute them, so the claim is deliberately withheld.
 
 | Feature | Evidence | Result |
 |---------|----------|--------|
-| Unit + endpoint suite | `pytest -q` → 68 passed | **PASS** |
+| Unit + endpoint suite | `pytest -q` → 89 passed | **PASS** |
 | Flask app boots and routes register | test client hits every endpoint | **PASS** |
-| `/upload` valid file | 201 + `verified_in_s3: true` (S3 stubbed) | **PASS** (stubbed S3) |
+| `/upload` valid file | 200 + `verified_in_s3: true` (S3 stubbed) | **PASS** |
 | Validation matrix | 400/413/415/503 asserted per case | **PASS** |
-| Presign failure after a stored object | 201 + `download_url_available: false` | **PASS** |
+| Presign failure after a stored object | 200 + `download_url_available: false` | **PASS** |
 | Classified storage errors, no internals leaked | `reason` codes, no ARN/bucket in body | **PASS** |
 | Production config refuses weak token | `create_app` raises `RuntimeError` | **PASS** |
 | No credentials in shipping source | scan of `app/`, `scripts/`, `wsgi.py` | **PASS** |
@@ -448,6 +486,10 @@ environment could not execute them, so the claim is deliberately withheld.
 | Two-process cluster convergence | `scripts/verify_cluster.py` → 9/9 | **PASS** |
 | Automatic takeover after `SIGKILL` | survivor leads in ~3–4 s (3 s timeout) | **PASS** |
 | Restarted node rejoins as follower | lower-term restarted node accepts leader | **PASS** |
+| Console contract (page, state, listing, registry, escaping) | `pytest tests/test_console.py` (10 tests) | **PASS** |
+| Real S3-API upload → `head_object` → list → presigned read | `scripts/verify_storage.py` → 15/15 | **PASS** |
+| Both nodes see one object namespace | node2 lists node1's key; identical key sets | **PASS** |
+| Rejected file never reaches storage | 415 + 400, bucket still holds only the valid object | **PASS** |
 | Real S3 object existence | `aws s3api head-object` on your bucket | **NOT VERIFIED** (no AWS account) |
 | IAM role / no static keys | `aws sts get-caller-identity` → assumed-role | **NOT VERIFIED** (code-side check only) |
 | IMDSv2 from inside a container | `http_put_response_hop_limit=2` + `/readyz` | **NOT VERIFIED** (no EC2) |
@@ -506,7 +548,7 @@ mandatory project works without Nginx.
 |---------|----------------|--------------|
 | 1 — Backend & storage | Flask, `/upload`, boto3, validation, threads | `app/routes/upload.py`, `app/services/s3_service.py`, `app/utils/validators.py`, upload tests |
 | 2 — AWS & DevOps | S3, IAM, EC2, Docker, networking | `Dockerfile`, `docker-compose.yml`, `iam/`, deployment runbook |
-| 3 — Distributed systems | Bully, heartbeats, failover, dashboard | `app/services/election_service.py`, `heartbeat_service.py`, `node_service.py`, election tests |
+| 3 — Distributed systems | Bully, heartbeats, failover, console | `app/services/election_service.py`, `heartbeat_service.py`, `node_service.py`, election tests |
 
 Every student must be able to explain the full request path: browser → container → S3 → verification.
 

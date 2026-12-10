@@ -3,20 +3,24 @@
 Base URLs: `http://<host>:8000` (node1), `http://<host>:8001` (node2), or `http://<host>` through Nginx.
 All responses are JSON and include `X-Served-By` and `X-Node-Priority` headers.
 
+**Success is `200`, not `201`.** Requirement 6 of the project brief names `200` and `400` as the correct
+codes it grades, so the upload endpoint follows the brief. The body carries the machine-readable result
+(`"status": "uploaded"`), so nothing depends on distinguishing the two 2xx variants.
+
 ## POST /upload
 
 Uploads one file. Field name must be `file`; `multipart/form-data`.
 
 | Status | Meaning | Body |
 |--------|---------|------|
-| 201 | Uploaded and verified in S3 | see below |
+| 200 | Uploaded and verified in S3 | see below |
 | 400 | Missing field, empty file, unsafe name | `{error, detail}` |
 | 413 | Exceeds `MAX_UPLOAD_MB` | `{error: payload_too_large}` |
 | 415 | Extension outside allowlist | `{error: validation_failed, detail}` |
 | 500 | Verification mismatch | `{error: verification_failed}` |
 | 503 | S3 unreachable or not permitted | `{error: storage_unavailable, reason, detail}` |
 
-A successful upload whose presigned link could not be generated returns **201** with
+A successful upload whose presigned link could not be generated returns **200** with
 `download_url: null`, `download_url_available: false` and a `warning` — the object is stored, so the
 request must not be reported as failed. Only a failed `put` or `head_object` produces 503.
 
@@ -38,11 +42,68 @@ request must not be reported as failed. Only a failed `put` or `head_object` pro
   "elapsed_ms": 214,
   "uploads_this_process": 7,
   "download_url": "https://...",
-  "download_url_available": true
+  "download_url_available": true,
+  "download_url_expires_seconds": 900
 }
 ```
 
 Allowlist: `.pdf .png .jpg .jpeg .webp .txt .csv .json .md .zip .docx`.
+
+## GET / · demo console
+
+The operations console: leader and term, every node with its priority and reachability, the last protocol
+frames, the upload form with its verification proof, and a live bucket listing. Served by the same Flask
+process that answers this API.
+
+## GET /api/state
+
+The single aggregate call the console polls. It merges this node's view with each reachable peer's view,
+so disagreement (split-brain) is visible rather than hidden.
+
+```json
+{
+  "at": 1764200000.0,
+  "cluster": {
+    "local": {"node_id": "node1", "priority": 10, "role": "follower", "leader_id": "node2",
+              "term": 3, "election_state": "stable", "reachable": true, "is_local": true},
+    "peers": [],
+    "nodes": [],
+    "split_brain": false,
+    "term_divergence": false,
+    "heartbeat_interval_seconds": 2,
+    "failure_timeout_seconds": 6,
+    "single_node": false,
+    "messages": []
+  },
+  "storage": {"connected": true, "bucket": "...", "endpoint": "aws",
+              "reason": null, "credential_source": "instance-role", "cached": false},
+  "uploads": [],
+  "config": {"node_id": "node1", "priority": 10, "bucket": "...", "prefix": "uploads/"}
+}
+```
+
+`split_brain` is `true` when two reachable nodes claim different coordinators. `storage` is cached for 15
+seconds; `?refresh_storage=1` forces a probe so a wedged endpoint cannot slow every poll.
+
+## GET /api/objects
+
+Live bucket listing — the direct evidence for requirement 1 ("the file appears inside the bucket").
+Newest first, signed links included when signing is possible.
+
+```json
+{
+  "ok": true, "bucket": "cloudshare-it332-example", "prefix": "uploads/",
+  "endpoint": "AWS S3", "count": 1,
+  "objects": [
+    {"key": "uploads/20261210T101500Z-abc123-report.pdf", "size_bytes": 481223,
+     "etag": "6f1f0c2a...", "last_modified": "2026-12-10T10:15:00+00:00",
+     "download_url": "https://..."}
+  ]
+}
+```
+
+Returns `503 {ok: false, reason, objects: []}` when storage is unreachable. A missing presigned link
+degrades to `download_url: null` rather than hiding a stored object.
 
 ## GET /node/status
 
@@ -126,7 +187,8 @@ rejected.
 ## GET /healthz · GET /readyz
 
 Liveness returns node role and leader. Readiness performs a real `head_bucket` and returns `503` when
-storage is unreachable.
+storage is unreachable. With `S3_ENDPOINT_URL` set (lab endpoint) readiness reports
+`credential_source: "custom-endpoint"` and skips the STS identity probe.
 
 ## Protected internal routes
 
@@ -148,6 +210,9 @@ curl -s localhost:8000/cluster/status | jq '.nodes'
 # upload + verify
 KEY=$(curl -s -F "file=@README.md" localhost:8000/upload | jq -r .object_key)
 aws s3api head-object --bucket $BUCKET --key "$KEY"
+
+# the same listing the console shows
+curl -s localhost:8000/api/objects | jq '.objects[] | {key, size_bytes}'
 
 # force an election
 curl -s -X POST localhost:8000/election/start | jq '.result.leader_id'

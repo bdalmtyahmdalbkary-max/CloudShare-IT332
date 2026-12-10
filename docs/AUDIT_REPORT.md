@@ -38,7 +38,7 @@ teardown script would act on whatever instance id it was given. Those were fixed
 | Container worker model | 2 workers → two election states | 1 worker × 16 threads |
 | Coordination endpoints publicly reachable via Nginx | yes | blocked with `403` |
 | Placeholder internal token in production | accepted silently | rejected; app refuses to boot |
-| Presign failure after a stored object | reported as 503 failure | 201 with `download_url_available: false` |
+| Presign failure after a stored object | reported as 503 failure | 200 with `download_url_available: false` |
 | Storage error diagnosis | one opaque message | classified `reason`, no internals leaked |
 | Cleanup script instance guard | none | id format + project Name-tag required |
 | Documented claims vs. reality | 2 workers, 31 tests, no priorities | corrected throughout |
@@ -140,7 +140,7 @@ Every change below is in the delivered source. No file was regenerated from scra
 * `app/__init__.py` — `create_app()` raises `RuntimeError` listing every configuration problem when
   `ENVIRONMENT=production`; development keeps logging warnings so tests and single-node runs still work.
 * `app/routes/upload.py` — the presigned URL is generated *after* the object is verified and its failure is
-  non-fatal: the response stays `201` with `download_url_available: false` and a `warning`. Storage failures
+  non-fatal: the response stays `200` with `download_url_available: false` and a `warning`. Storage failures
   now return a classified `reason` (`connectivity`, `no_credentials`, `bucket_missing`, `access_denied`)
   with no bucket, ARN or credential text in the body.
 * `app/services/s3_service.py` — `_classify()` maps botocore exceptions onto those reasons; `health()`
@@ -163,7 +163,7 @@ Every change below is in the delivered source. No file was regenerated from scra
 * `tests/test_security_config.py` — 19 new tests covering the token rules, bucket rules, priority rules,
   the production fail-fast path, and a scan that fails if credential material ever appears in shipping
   source.
-* `tests/test_upload.py` — 3 new tests: presign failure returns 201, classified 503 leaks no internals, and
+* `tests/test_upload.py` — 3 new tests: presign failure returns 200, classified 503 leaks no internals, and
   the happy path still returns a link.
 
 ### Documentation corrected

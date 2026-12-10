@@ -9,9 +9,9 @@ def _payload(name: str, content: bytes = b"hello cloudshare"):
     return {"file": (io.BytesIO(content), name)}
 
 
-def test_valid_upload_returns_201_and_verifies(client, s3_stub):
+def test_valid_upload_returns_200_and_verifies(client, s3_stub):
     response = client.post("/upload", data=_payload("report.pdf"), content_type="multipart/form-data")
-    assert response.status_code == 201
+    assert response.status_code == 200
 
     body = response.get_json()
     assert body["verified_in_s3"] is True
@@ -41,7 +41,7 @@ def test_path_traversal_name_is_sanitized(client):
     response = client.post(
         "/upload", data=_payload("../../etc/passwd.txt"), content_type="multipart/form-data"
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     assert "/" not in response.get_json()["original_name"]
     assert ".." not in response.get_json()["original_name"]
 
@@ -75,7 +75,7 @@ def test_presign_failure_still_reports_a_successful_upload(client, s3_stub):
     response = client.post("/upload", data=_payload("doc.txt"), content_type="multipart/form-data")
 
     body = response.get_json()
-    assert response.status_code == 201
+    assert response.status_code == 200
     assert body["verified_in_s3"] is True
     assert body["download_url"] is None
     assert body["download_url_available"] is False

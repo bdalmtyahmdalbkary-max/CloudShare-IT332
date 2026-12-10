@@ -7,6 +7,7 @@ from flask import Flask, jsonify
 
 from app.config import Config
 from app.routes.cluster import cluster_bp
+from app.routes.console import console_bp
 from app.routes.health import health_bp
 from app.routes.upload import upload_bp
 from app.services.heartbeat_service import heartbeat_service
@@ -54,8 +55,9 @@ def create_app(config: type[Config] = Config) -> Flask:
     app.register_blueprint(upload_bp)
     app.register_blueprint(cluster_bp)
     app.register_blueprint(health_bp)
+    app.register_blueprint(console_bp)
 
-    @app.get("/")
+    @app.get("/api/info")
     def index():
         return jsonify(
             {

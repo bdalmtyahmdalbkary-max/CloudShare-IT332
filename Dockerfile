@@ -23,6 +23,9 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# The whole package travels, templates and static assets included: the console is
+# served by this same process, so a missing static file would silently produce an
+# unstyled page on the instance with no build step to catch it.
 COPY app ./app
 COPY wsgi.py .
 
