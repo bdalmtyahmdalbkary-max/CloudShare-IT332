@@ -58,7 +58,9 @@ class Config:
 
     @classmethod
     def is_production(cls) -> bool:
-        return _SETTINGS.environment in {"production", "prod"}
+        # Read the class attribute, not the imported settings snapshot, so this
+        # predicate always agrees with the other Config values in the process.
+        return str(cls.ENVIRONMENT).strip().lower() in {"production", "prod"}
 
     @classmethod
     def validate(cls) -> list[str]:

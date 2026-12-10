@@ -110,10 +110,59 @@ CloudStore/
 ├── iam/                       # least-privilege policy + EC2 trust policy
 ├── nginx/nginx.conf
 ├── scripts/                   # start, cluster tests, AWS provision, verification
-├── tests/                     # 102 tests
+├── tests/                     # 104 tests
 ├── Dockerfile · docker-compose.yml · requirements*.txt · pytest.ini
 ├── run.py · .env.example
 └── README.md · DEMO_GUIDE.md · ORAL_QA.md · CLEANUP.md · FINAL_AUDIT_REPORT.md
+```
+
+## 6b. Prerequisites
+
+| Tool | Version used | Needed for |
+|---|---|---|
+| Python | 3.12 (3.10+ works) | running the app and the test suite |
+| pip + venv | bundled with Python | isolated dependency install |
+| Docker Engine | 24+ with the Compose v2 plugin | building the image and running the two containers |
+| AWS CLI | v2 | provisioning, verification and cleanup scripts |
+| An AWS account | free tier is enough | the real S3 bucket, IAM role and EC2 instance |
+| EC2 | Ubuntu 22.04 LTS, `t3.small` | the deployment target |
+| nginx | optional, 1.24+ | the bonus load-balancing profile (the Docker image supplies it) |
+
+Local-only development needs Python and nothing else: without `S3_BUCKET` the app
+uses its filesystem mirror. Docker and AWS are only required for the graded
+deployment steps.
+
+## 6c. Python environment setup
+
+```bash
+git clone <your-repository-url> CloudStore
+cd CloudStore
+
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+python3 --version                  # expect 3.10 or newer
+```
+
+The virtual environment is what keeps this project's pins from changing the
+system interpreter. `.venv/` is ignored by Git.
+
+## 6d. Dependency installation
+
+```bash
+pip install --upgrade pip
+pip install -r requirements.txt            # runtime: Flask, boto3, requests, ...
+pip install -r requirements-dev.txt        # tests: pytest, moto
+```
+
+`requirements.txt` is the exact set the container installs, so a local run and
+the image behave the same. `requirements-dev.txt` adds only test tooling and is
+never copied into the image.
+
+Verify the environment before going further:
+
+```bash
+python3 -c "import flask, boto3; print(flask.__version__, boto3.__version__)"
+python3 -m pytest -q                       # 104 passed
 ```
 
 ## 7. Application modules
@@ -358,7 +407,7 @@ hot standby.
 
 ```bash
 pip install -r requirements-dev.txt
-python3 -m pytest -q            # 102 passed
+python3 -m pytest -q            # 104 passed
 python3 -m pytest tests/test_s3.py -q   # real boto3 code path via moto
 ```
 
@@ -425,9 +474,15 @@ and Nginx, plus a per-student question set.
 stored bytes and requests.
 
 ```bash
-./scripts/cleanup.sh          # stops containers only
-./scripts/cleanup.sh --aws    # asks for confirmation, then empties/deletes the bucket
+./scripts/cleanup.sh              # stops containers only
+./scripts/cleanup.sh --aws --dry-run --bucket B --instance-id i-xxx   # preview
+./scripts/cleanup.sh --aws --bucket B --instance-id i-xxx             # execute
 ```
+
+`--dry-run` prints every AWS call without changing anything. The script verifies
+the bucket's region, refuses an instance whose `Name` tag is not `cloudstore`,
+removes object **versions** before deleting a versioned bucket, waits for
+termination, and never deletes IAM resources (it prints those commands instead).
 
 ---
 

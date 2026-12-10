@@ -73,7 +73,8 @@ def fetch_status(peer: str) -> dict | None:
     except (requests.RequestException, ValueError):
         node_state.mark_peer_dead(peer)
         return None
-    node_state.mark_peer_seen(peer, payload.get("priority"))
+    node_state.mark_peer_seen(peer, payload.get("priority"), node_id=payload.get("node_id"))
+    node_state.register_peer_identity(peer, payload.get("node_id"))
     return payload
 
 
@@ -193,7 +194,7 @@ def handle_election(candidate: str, payload_priority: int, term: int) -> dict:
     """Receive ELECTION from a lower-priority node."""
     node_id = node_state.node_id()
     priority = node_state.priority()
-    node_state.mark_peer_seen(candidate, payload_priority)
+    node_state.mark_peer_seen(candidate, payload_priority, node_id=candidate)
     node_state.log_message("ELECTION", candidate, node_id, "received", term)
 
     # A live leader must not yield to a stale contest: it re-asserts itself so
@@ -272,7 +273,7 @@ def handle_heartbeat(term: int, leader_id: str, priority: int) -> dict:
         )
 
     node_state.mark_heartbeat()
-    node_state.mark_peer_seen(leader_id, priority)
+    node_state.mark_peer_seen(leader_id, priority, node_id=leader_id)
     return {"accepted": True, "at": time.time(), "term": node_state.term()}
 
 

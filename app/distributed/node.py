@@ -44,6 +44,7 @@ class NodeState:
         self._node_id = "1"
         self._priority = 10
         self._peers: dict[str, dict] = {}
+        self._peer_ids: dict[str, str] = {}
         self._role = self.ROLE_FOLLOWER
         self._leader_id: str | None = None
         self._leader_priority = 0
@@ -78,6 +79,7 @@ class NodeState:
                 }
                 for peer in peers
             }
+            self._peer_ids = {}
             single = not peers
             self._role = self.ROLE_LEADER if single else self.ROLE_FOLLOWER
             self._leader_id = self._node_id if single else None
@@ -206,10 +208,49 @@ class NodeState:
                 return 0.0
             return time.time() - self._last_heartbeat
 
-    def mark_peer_seen(self, peer: str, priority: int | None = None) -> None:
+    def register_peer_identity(self, peer: str, node_id: str | None) -> None:
+        """Remember which node ID answered on a peer URL.
+
+        Internal frames identify the sender by node ID only (``leader_id``,
+        ``candidate``). Without this map those frames would be recorded under a
+        key like ``"2"``, creating a phantom member that inflates the cluster
+        size and skews the Split Brain warning.
+        """
+        if not node_id:
+            return
         with self._lock:
+            self._peer_ids[str(node_id)] = peer
+
+    def resolve_peer(self, peer_or_id: str) -> str | None:
+        """Return the configured peer URL for a URL or a bare node ID."""
+        with self._lock:
+            if peer_or_id in self._peers:
+                return peer_or_id
+            return self._peer_ids.get(str(peer_or_id))
+
+    def mark_peer_seen(
+        self, peer: str, priority: int | None = None, node_id: str | None = None
+    ) -> bool:
+        """Record that a peer answered. Returns False for an unknown identity."""
+        with self._lock:
+            key = self.resolve_peer(peer)
+            if key is None:
+                # A frame identifies its sender by node ID. With a single
+                # configured peer there is exactly one candidate, so the mapping
+                # is unambiguous; with more peers we refuse to guess and keep the
+                # membership table equal to the PEERS configuration.
+                if len(self._peers) == 1:
+                    key = next(iter(self._peers))
+                    if node_id:
+                        self._peer_ids[str(node_id)] = key
+                    else:
+                        self._peer_ids[str(peer)] = key
+                else:
+                    return False
+            if node_id:
+                self._peer_ids[str(node_id)] = key
             entry = self._peers.setdefault(
-                peer, {"priority": None, "alive": True, "last_seen": 0.0}
+                key, {"priority": None, "alive": True, "last_seen": 0.0}
             )
             was_dead = not entry.get("alive", True)
             entry["alive"] = True

@@ -122,3 +122,31 @@ def test_missing_bucket_is_reported_as_storage_unavailable(s3_backend, monkeypat
     reset_storage()
     with pytest.raises(StorageUnavailable):
         get_storage().put_document(io.BytesIO(b"x"), "documents/doc_x/x.txt", "text/plain")
+
+def test_production_refuses_local_storage_backend(monkeypatch):
+    """Production must never fall back to the container filesystem.
+
+    Startup validation rejects the combination, and ``get_storage`` refuses again
+    so that a process which bypassed validation still cannot persist documents to
+    an ephemeral disk that disappears with the container.
+    """
+    monkeypatch.setattr(Config, "STORAGE_BACKEND", "local")
+    monkeypatch.setattr(Config, "ENVIRONMENT", "production")
+    reset_storage()
+    with pytest.raises(StorageUnavailable):
+        get_storage()
+
+
+def test_production_validation_lists_local_backend_problem():
+    from app.settings import Settings
+
+    settings = Settings.from_env(
+        {
+            "ENVIRONMENT": "production",
+            "STORAGE_BACKEND": "local",
+            "INTERNAL_TOKEN": "x" * 40,
+        }
+    )
+    problems = settings.validate()
+    assert any("STORAGE_BACKEND=s3" in problem for problem in problems)
+    assert any("S3_BUCKET" in problem for problem in problems)

@@ -41,6 +41,12 @@ services:
       # Peers must list the OTHER node only.
       PEERS: "http://cloudstore-node2:5000"
       PEER_PRIORITIES: "http://cloudstore-node2:5000=20"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5000/api/health"]
+      interval: 15s
+      timeout: 4s
+      start_period: 20s
+      retries: 3
 
   node2:
     <<: *node-base
@@ -54,9 +60,15 @@ services:
       NODE_PRIORITY: "20"
       PEERS: "http://cloudstore-node1:5000"
       PEER_PRIORITIES: "http://cloudstore-node1:5000=10"
-    depends_on:
-      node1:
-        condition: service_healthy
+    # No depends_on: node 2 is an independent replica. Waiting for node 1 to be
+    # healthy would make node 2 unable to boot as the only survivor, which is
+    # exactly the recovery case the Bully algorithm has to demonstrate.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5000/api/health"]
+      interval: 15s
+      timeout: 4s
+      start_period: 20s
+      retries: 3
 
   # Optional bonus component. Start it explicitly:
   #   docker compose --profile lb up -d
@@ -71,9 +83,21 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     networks:
       - cloudstore-net
+    # service_started (not service_healthy): nginx must come up even when one
+    # node is still booting. Its upstream uses max_fails/fail_timeout plus
+    # proxy_next_upstream, so an unavailable node is skipped instead of making
+    # the request wait.
     depends_on:
-      - node1
-      - node2
+      node1:
+        condition: service_started
+      node2:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/nginx-health"]
+      interval: 15s
+      timeout: 4s
+      start_period: 10s
+      retries: 3
 
 networks:
   cloudstore-net:

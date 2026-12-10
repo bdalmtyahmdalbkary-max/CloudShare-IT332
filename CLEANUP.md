@@ -99,8 +99,15 @@ aws s3 ls | grep "$BUCKET" || echo "bucket deleted"
 The helper script wraps 2a–2f with confirmations:
 
 ```bash
-./scripts/cleanup.sh --aws      # asks you to type the bucket name and "terminate"
+# Preview first: prints every AWS call, changes nothing
+./scripts/cleanup.sh --aws --dry-run --bucket cloudstore-yourname-2026 --instance-id i-0123456789abcdef0
+
+# Execute: empties versions, deletes the bucket, terminates the instance
+./scripts/cleanup.sh --aws --bucket cloudstore-yourname-2026 --instance-id i-0123456789abcdef0
 ```
+
+Add `--no-wait` to skip waiting for the instance to reach `terminated`, and
+`--force` only in an automated context where the typed confirmation is impossible.
 
 ---
 

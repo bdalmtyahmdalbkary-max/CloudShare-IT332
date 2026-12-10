@@ -492,7 +492,16 @@ def get_storage():
     """Process-wide storage singleton chosen by ``STORAGE_BACKEND``."""
     global _backend
     if _backend is None:
-        if Config.STORAGE_BACKEND == "s3":
+        backend = Config.STORAGE_BACKEND
+        # Defence in depth: startup validation already refuses this combination,
+        # but a mis-configured process must never write documents to a container
+        # filesystem that disappears with the container in production.
+        if backend != "s3" and Config.is_production():
+            raise StorageUnavailable(
+                REASON_UNKNOWN,
+                "production requires STORAGE_BACKEND=s3; the local mirror is disabled",
+            )
+        if backend == "s3":
             _backend = S3Backend()
         else:
             _backend = LocalBackend()
