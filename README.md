@@ -7,10 +7,12 @@ uploaded to a private Amazon S3 bucket through boto3 with an EC2 IAM Role (no ke
 nodes elect a coordinator with the **Bully algorithm**, detect leader failure through **heartbeats**,
 and re-elect automatically.
 
-> The system ships a **server-rendered operations console** served by the same Flask process
-> (`http://<host>:8000/`). It shows the elected coordinator, every node with its Bully priority, the real
-> ELECTION/OK/COORDINATOR/HEARTBEAT frames, the upload proof, and a live listing of the bucket — so the
-> whole demonstration happens on one screen instead of in terminal scrollback.
+> The system ships a **server-rendered Arabic (RTL) dashboard** served by the same Flask process
+> (`http://<host>:8000/`). It has seven real pages — لوحة التحكم · رفع الملفات · الملفات المرفوعة ·
+> الأنظمة الموزعة · مراقبة النظام · التوثيق · الإعدادات — showing the elected coordinator, every node
+> with its Bully priority, the real ELECTION/OK/COORDINATOR/HEARTBEAT frames, upload proof, live bucket
+> statistics and a drag-and-drop uploader, so the whole demonstration happens on one screen instead of
+> in terminal scrollback.
 
 ---
 
@@ -359,9 +361,40 @@ it grades. The body still carries `"status": "uploaded"`, so the result is machi
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/` | operations console (cluster, upload, bucket inspector) |
-| GET | `/api/state` | aggregated cluster + storage + recent-upload view the console polls |
+| GET | `/` | dashboard (real statistics, recent files, node list) |
+| GET | `/upload` | drag-and-drop upload page with preview and progress |
+| GET | `/files` | live bucket listing page |
+| GET | `/cluster` | distributed-systems page (coordinator, nodes, frames) |
+| GET | `/monitor` | system monitoring page (live probes, heartbeat ages) |
+| GET | `/docs` | in-app documentation |
+| GET | `/settings` | effective configuration and self-check |
+| GET | `/api/dashboard` | statistics for the dashboard (S3 inventory + process counters) |
+| GET | `/api/state` | aggregated cluster + storage + recent-upload view |
+| GET | `/api/monitor` | node health, heartbeat ages and the coordination log |
 | GET | `/api/objects` | live bucket listing under `S3_PREFIX`, newest first, with presigned links |
+
+Dashboard numbers are never seeded. Files, bytes and the type breakdown come from
+`list_objects_v2` on the bucket; successful/failed upload counts come from a locked
+per-process counter (`app/services/upload_metrics.py`). A bucket that cannot be read
+renders as "unavailable", not as zero.
+
+### Upload contract
+
+| Condition | Status | `code` |
+|-----------|--------|--------|
+| stored and verified by `head_object` | **200** | — |
+| filename empty/unsafe | 400 | `invalid_name` |
+| extension outside the allowlist | 400 | `unsupported_type` |
+| zero bytes | 400 | `empty_file` |
+| above `MAX_UPLOAD_MB` | 400 | `too_large` |
+| bytes do not match the extension (renamed file) | 400 | `content_mismatch` |
+| PDF with no `%%EOF` | 400 | `corrupted_file` |
+| S3 unreachable / not permitted | 503 | `reason` field |
+
+The browser's MIME type is never trusted: the payload is classified from its own
+signature (`%PDF-`, PNG magic, JPEG SOI, `RIFF….WEBP`, ZIP header). Arabic filenames
+are accepted — `تقرير.pdf` becomes `file.pdf` as the object key, with the original
+name preserved in `display_name`.
 
 Example:
 
@@ -445,7 +478,7 @@ adopts the current coordinator. Or run `./scripts/test_cluster.sh` for the scrip
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest -q                                 # 95 unit + endpoint tests, S3 stubbed
+pytest -q                                 # 126 unit + endpoint tests, S3 stubbed
 python scripts/verify_cluster.py          # real two-process cluster, no Docker needed
 python scripts/verify_storage.py          # real S3-API upload/verify/list, no AWS account
 ./scripts/test_cluster.sh ./README.md     # live two-container walkthrough (needs Docker)
@@ -471,9 +504,17 @@ environment could not execute them, so the claim is deliberately withheld.
 
 | Feature | Evidence | Result |
 |---------|----------|--------|
-| Unit + endpoint suite | `pytest -q` → 95 passed | **PASS** |
+| Unit + endpoint suite | `pytest -q` → 126 passed | **PASS** |
 | Flask app boots and routes register | test client hits every endpoint | **PASS** |
 | `/upload` valid file | 200 + `verified_in_s3: true` (S3 stubbed) | **PASS** |
+| **PDF upload from the browser/API** | 200 + `content_type: application/pdf`; root cause fixed (see CHANGELOG) | **PASS** |
+| Arabic filename (`ملف.pdf`) | 200, key keeps `.pdf`, `display_name` preserved | **PASS** |
+| Uppercase extension (`REPORT.PDF`) | 200, normalised to `.pdf` | **PASS** |
+| PNG / JPG / JPEG | 200 with matching `Content-Type` | **PASS** |
+| Renamed non-PDF (`invoice.pdf` = executable) | 400 `content_mismatch`, never stored | **PASS** |
+| Truncated PDF (no `%%EOF`) | 400 `corrupted_file` | **PASS** |
+| Every navigation page renders | `/upload` `/files` `/cluster` `/monitor` `/docs` `/settings` all 200 | **PASS** |
+| Dashboard statistics are real | S3 inventory + process counters, no seeded values | **PASS** |
 | Validation matrix | 400 (+`code`) / 500 / 503 asserted per case | **PASS** |
 | Presign failure after a stored object | 200 + `download_url_available: false` | **PASS** |
 | Classified storage errors, no internals leaked | `reason` codes, no ARN/bucket in body | **PASS** |

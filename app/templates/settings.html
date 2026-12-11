@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon with context %}
+{% block title %}الإعدادات{% endblock %}
+{% block heading %}الإعدادات{% endblock %}
+{% block subheading %}قيم التشغيل الفعلية لهذه العقدة (للقراءة فقط){% endblock %}
+
+{% block body %}
+<div class="grid grid-2">
+  <section class="card" aria-labelledby="identity-title">
+    <div class="card-head">
+      <div>
+        <h2 id="identity-title">هوية العقدة</h2>
+        <p class="muted">تُضبط عبر متغيرات البيئة</p>
+      </div>
+    </div>
+    <dl class="kv">
+      <div class="kv-row"><dt>معرّف العقدة</dt><dd class="mono">{{ node_id }}</dd></div>
+      <div class="kv-row"><dt>الأولوية</dt><dd class="mono">{{ node_priority }}</dd></div>
+      <div class="kv-row"><dt>البيئة</dt><dd class="mono">{{ environment }}</dd></div>
+      <div class="kv-row"><dt>العقد النظيرة</dt><dd class="mono">{{ peers|join(', ') if peers else 'لا يوجد' }}</dd></div>
+      <div class="kv-row"><dt>أولويات النظيرات</dt><dd class="mono">
+        {% if peer_priorities %}{% for key, value in peer_priorities.items() %}{{ key }}={{ value }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}—{% endif %}
+      </dd></div>
+    </dl>
+  </section>
+
+  <section class="card" aria-labelledby="storage-title">
+    <div class="card-head">
+      <div>
+        <h2 id="storage-title">التخزين</h2>
+        <p class="muted">قراءة فقط — لا تُعرض أي بيانات اعتماد</p>
+      </div>
+    </div>
+    <dl class="kv">
+      <div class="kv-row"><dt>المخزن</dt><dd class="mono">{{ bucket or '—' }}</dd></div>
+      <div class="kv-row"><dt>البادئة</dt><dd class="mono">{{ prefix }}</dd></div>
+      <div class="kv-row"><dt>الجهة</dt><dd class="mono">{{ endpoint }}</dd></div>
+      <div class="kv-row"><dt>المصدر</dt><dd id="cred-source">يُحدد عند الفحص</dd></div>
+      <div class="kv-row"><dt>أقصى حجم</dt><dd class="mono">{{ max_upload_mb }} MB</dd></div>
+    </dl>
+  </section>
+
+  <section class="card" aria-labelledby="timing-title">
+    <div class="card-head">
+      <div>
+        <h2 id="timing-title">توقيت التنسيق</h2>
+        <p class="muted">ثوانٍ — تُقرأ من متغيرات البيئة</p>
+      </div>
+    </div>
+    <dl class="kv">
+      <div class="kv-row"><dt>فترة النبضة</dt><dd class="mono">{{ heartbeat_interval }}s</dd></div>
+      <div class="kv-row"><dt>مهلة الفشل</dt><dd class="mono">{{ failure_timeout }}s</dd></div>
+      <div class="kv-row"><dt>مهلة الانتخاب</dt><dd class="mono">{{ election_timeout }}s</dd></div>
+    </dl>
+  </section>
+
+  <section class="card" aria-labelledby="files-title">
+    <div class="card-head">
+      <div>
+        <h2 id="files-title">سياسة الملفات</h2>
+        <p class="muted">نفس القواعد مطبّقة في الخادم والمتصفح</p>
+      </div>
+    </div>
+    <div class="pill-row">
+      {% for extension in allowed_extensions %}<span class="badge is-info">{{ extension }}</span>{% endfor %}
+    </div>
+    <div class="divider"></div>
+    <p class="muted doc">الأسماء غير اللاتينية تُحفظ بامتدادها الأصلي وتُختصر إلى اسم ASCII آمن لمفتاح الكائن، مع الاحتفاظ بالاسم الأصلي في بيانات التاريخ.</p>
+  </section>
+</div>
+
+<section class="card" aria-labelledby="check-title">
+  <div class="card-head">
+    <div>
+      <h2 id="check-title">فحص فوري</h2>
+      <p class="muted">يستدعي نقاط النهاية الحقيقية على هذه العقدة</p>
+    </div>
+    <button class="btn btn-primary" id="run-check" type="button">{{ icon('shield') }} فحص الآن</button>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>الفحص</th><th>النتيجة</th><th>التفاصيل</th></tr></thead>
+      <tbody id="check-body">
+        <tr><td colspan="3" class="cell-empty">لم يُنفَّذ فحص بعد</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

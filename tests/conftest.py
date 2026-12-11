@@ -15,6 +15,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import Config  # noqa: E402
 
 
+# Minimal payloads whose signatures are real, so content validation is exercised
+# rather than bypassed. Kept here because several test modules need them.
+PDF_BYTES = (
+    b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+    b"trailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+)
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 32
+JPG_BYTES = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01" + b"\x00" * 32
+
+
+@pytest.fixture(autouse=True)
+def _reset_process_state():
+    """Upload counters, the registry and the console caches are process-wide."""
+    from app.routes import console as console_module
+    from app.services import upload_metrics, upload_registry
+
+    upload_metrics.reset()
+    upload_registry.clear()
+    console_module._storage_cache.update({"at": 0.0, "value": None})
+    console_module._objects_cache.update({"at": 0.0, "value": None, "error": None})
+    yield
+    upload_metrics.reset()
+    upload_registry.clear()
+
+
 @pytest.fixture
 def s3_stub(monkeypatch):
     stored: dict[str, bytes] = {}

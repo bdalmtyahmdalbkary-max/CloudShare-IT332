@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon with context %}
+{% block title %}لوحة التحكم{% endblock %}
+{% block heading %}لوحة التحكم{% endblock %}
+{% block subheading %}نظرة شاملة على العقد والتخزين{% endblock %}
+
+{% block body %}
+<section class="hero">
+  <div class="hero-text">
+    <span class="hero-eyebrow">{{ icon('shield') }} ملفاتك مخزّنة ومتحقَّق منها في Amazon S3</span>
+    <h2>مرحباً بك في CloudShare</h2>
+    <p>ارفع ملفات PDF والصور إلى مخزن سحابي خاص، مع تحقق فوري من كل كائن، وتنسيق موزّع بين عقدتين عبر خوارزمية Bully.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{{ url_for('console.upload_page') }}">{{ icon('upload') }} رفع ملف الآن</a>
+      <a class="btn btn-ghost" href="{{ url_for('console.cluster_page') }}">{{ icon('cluster') }} حالة العقد</a>
+    </div>
+  </div>
+  <div class="hero-visual">
+    <div class="hero-tile"><span>العقدة الحالية</span><strong class="mono">{{ client_config.nodeId }}</strong></div>
+    <div class="hero-tile"><span>القائد</span><strong class="mono" id="hero-leader">—</strong></div>
+    <div class="hero-tile"><span>الحالة</span><strong id="hero-status">جارٍ…</strong></div>
+  </div>
+</section>
+
+<section class="stats" aria-label="إحصاءات الرفع">
+  <article class="stat">
+    <div class="stat-top">
+      <span class="stat-label">الملفات المرفوعة</span>
+      <span class="stat-ico">{{ icon('files') }}</span>
+    </div>
+    <div class="stat-value" id="stat-files">—</div>
+    <div class="stat-foot" id="stat-files-foot">من المخزن الفعلي</div>
+  </article>
+
+  <article class="stat">
+    <div class="stat-top">
+      <span class="stat-label">المساحة المستخدمة</span>
+      <span class="stat-ico is-cyan">{{ icon('cloud') }}</span>
+    </div>
+    <div class="stat-value" id="stat-bytes">—</div>
+    <div class="stat-foot" id="stat-bytes-foot">إجمالي أحجام الكائنات</div>
+  </article>
+
+  <article class="stat">
+    <div class="stat-top">
+      <span class="stat-label">عمليات ناجحة</span>
+      <span class="stat-ico is-ok">{{ icon('check') }}</span>
+    </div>
+    <div class="stat-value" id="stat-ok">—</div>
+    <div class="stat-foot">منذ تشغيل هذه العقدة</div>
+  </article>
+
+  <article class="stat">
+    <div class="stat-top">
+      <span class="stat-label">عمليات مرفوضة</span>
+      <span class="stat-ico is-err">{{ icon('alert') }}</span>
+    </div>
+    <div class="stat-value" id="stat-fail">—</div>
+    <div class="stat-foot" id="stat-fail-foot">أسباب الرفض بالأسفل</div>
+  </article>
+</section>
+
+<div class="grid grid-main">
+  <div class="stack">
+    <section class="card" aria-labelledby="recent-title">
+      <div class="card-head">
+        <div>
+          <h2 id="recent-title">أحدث الملفات</h2>
+          <p class="muted">مباشرة من قائمة المخزن، الأحدث أولاً</p>
+        </div>
+        <a class="btn btn-quiet" href="{{ url_for('console.files_page') }}">عرض الكل</a>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>الملف</th><th>النوع</th><th class="num">الحجم</th><th>الوقت</th><th></th></tr>
+          </thead>
+          <tbody id="recent-body">
+            <tr><td colspan="5" class="cell-empty">جارٍ قراءة المخزن…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="mix-title">
+      <div class="card-head">
+        <div>
+          <h2 id="mix-title">توزيع الأنواع</h2>
+          <p class="muted">محتسب من امتداد كل كائن مخزّن</p>
+        </div>
+      </div>
+      <div class="meter" id="type-meter">
+        <div class="meter-row">
+          <span class="meter-label">PDF</span>
+          <span class="meter-track"><span class="meter-fill is-pdf" data-fill="pdf"></span></span>
+          <span class="meter-count" data-count="pdf">0</span>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">صور</span>
+          <span class="meter-track"><span class="meter-fill is-image" data-fill="image"></span></span>
+          <span class="meter-count" data-count="image">0</span>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">أخرى</span>
+          <span class="meter-track"><span class="meter-fill is-other" data-fill="other"></span></span>
+          <span class="meter-count" data-count="other">0</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card" aria-labelledby="nodes-title">
+      <div class="card-head">
+        <div>
+          <h2 id="nodes-title">حالة العقد</h2>
+          <p class="muted">انتخاب Bully عبر HTTP حقيقي</p>
+        </div>
+        <a class="btn btn-quiet" href="{{ url_for('console.cluster_page') }}">التفاصيل</a>
+      </div>
+      <div class="node-list" id="dashboard-nodes">
+        <div class="empty-state"><span class="ico">{{ icon('server') }}</span><span>جارٍ قراءة حالة العقد…</span></div>
+      </div>
+      <div class="divider"></div>
+      <dl class="kv">
+        <div class="kv-row"><dt>القائد</dt><dd class="mono" id="dash-leader">—</dd></div>
+        <div class="kv-row"><dt>الدورة (term)</dt><dd class="mono" id="dash-term">—</dd></div>
+        <div class="kv-row"><dt>آخر نبضة</dt><dd class="mono" id="dash-heartbeat">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="storage-title">
+      <div class="card-head">
+        <div>
+          <h2 id="storage-title">حالة التخزين</h2>
+          <p class="muted">الاتصال بمخزن S3</p>
+        </div>
+      </div>
+      <dl class="kv">
+        <div class="kv-row"><dt>الحالة</dt><dd id="dash-storage">—</dd></div>
+        <div class="kv-row"><dt>المخزن</dt><dd class="mono" id="dash-bucket">{{ client_config.bucket or '—' }}</dd></div>
+        <div class="kv-row"><dt>الجهة</dt><dd class="mono" id="dash-endpoint">{{ client_config.endpoint }}</dd></div>
+        <div class="kv-row"><dt>بادئة الكائنات</dt><dd class="mono">{{ client_config.prefix }}</dd></div>
+      </dl>
+    </section>
+  </div>
+</div>
+{% endblock %}

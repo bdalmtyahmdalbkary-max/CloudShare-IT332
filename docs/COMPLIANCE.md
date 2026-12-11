@@ -14,13 +14,16 @@ numbered requirements. This file maps each one to the code that implements it an
 
 ```
 $ python -m pytest -q
-95 passed
+126 passed
 
 $ python scripts/verify_cluster.py
-9/9 integration checks passed        # two real OS processes, SIGKILL the leader, 2.8 s takeover
+9/9 integration checks passed        # two real OS processes, SIGKILL the leader, 3.0 s takeover
 
 $ python scripts/verify_storage.py
 15/15 storage checks passed          # real boto3 PUT → head_object → list → presigned read
+
+$ curl -F "file=@تقرير المشروع النهائي.pdf" localhost:5000/upload
+200  key=uploads/…-file.pdf  content_type=application/pdf
 ```
 
 `verify_storage.py` runs two Flask node processes against a live S3-compatible endpoint, uploads through
@@ -46,14 +49,17 @@ real HTTP.
 | R5b | If the master stops, control moves automatically (**fault tolerance**) | `heartbeat_service.py`: follower timeout → `run_election("heartbeat-timeout")`; boot term sync; stalled-election recovery | Implemented and executed | none | `verify_cluster.py` SIGKILL → survivor leader in ~2.8 s (3 s timeout), restarted node rejoins as follower — **PASS** |
 | R5c | The Bully comparison uses real priorities | `PEER_PRIORITIES` + `Config.validate()` refuses to boot without them | Implemented and executed | none | verifier asserts node1 knows peer priority 20 — **PASS** |
 | R6 | Flask handles **multiple concurrent uploads** (multithreading) | Gunicorn `--workers 1 --threads 16`; `threading.RLock` around node state; per-thread request context | Implemented and executed | none | `tests/test_concurrency.py`: 8 threads → 8 distinct keys, one failure isolated — **PASS** |
-| R6a | Validate extension and size | `app/utils/validators.py` (allowlist, size, empty, traversal) | Implemented and executed | none | `tests/test_validation.py` (8) — **PASS** |
+| R6a | Validate extension and size | `app/utils/validators.py` (allowlist, size, empty, traversal) | Implemented and executed | none | `tests/test_validation.py` (20) — **PASS** |
+| R6a-i | PDF accepted from the real UI, any extension case, Arabic names | extension split from the original name before sanitisation; `%PDF-` + `%%EOF` checked | Implemented and executed | none | `ملف.pdf`, `REPORT.PDF`, `تقرير المشروع.pdf` all 200; `invoice.pdf`=exe and truncated PDF → 400 — **PASS** |
+| R6a-ii | Browser MIME type is not trusted; content is classified from bytes | `sniff_family()` on the first 1 KB / last 4 KB | Implemented and executed | none | `test_renamed_executable_is_detected_by_signature`, `test_empty_browser_mime_type_does_not_matter` — **PASS** |
+| R6a-iii | Dashboard statistics come from real data | `/api/dashboard`: `list_objects_v2` inventory + locked process counters | Implemented and executed | none | `test_api_dashboard_reports_real_inventory_and_metrics` — **PASS** |
 | R6b | Return the **correct status codes** (e.g. 400 and 200) | success **200**; every rejected upload **400** with `code` (`invalid_name`, `unsupported_type`, `empty_file`, `too_large`); 500 verification mismatch, 503 storage | Implemented and executed | none | asserted per case in `test_upload.py`, `test_validation.py`; live 200/400 in `verify_storage.py` — **PASS** |
 | R6c | A missing download link must not hide a stored file | best-effort presign; 200 + `download_url_available: false` + warning | Implemented and executed | none | `test_presign_failure_still_reports_a_successful_upload` — **PASS** |
 | R6d | Storage errors do not leak ARNs, buckets or credentials | `_classify()` → `reason` codes only | Implemented and executed | none | `test_storage_failure_reports_a_reason_without_internals` — **PASS** |
 | R7 | `README.md` explaining how to run the project | `README.md` §1–§14 | Implemented | none | reviewed; every command labelled by what it needs — **PASS** (documentation) |
 | R7a | Clear distribution of roles among the three students | `README.md` §25 and `docs/COMPLIANCE.md` §Roles | Implemented | Put the real names in before submission | review — **PASS** (to be personalised) |
 | R8 | No presentation slides; live demo + verbal Q&A (partial failure, EC2 vs S3, …) | `docs/DEMO.md` (12-minute console-driven script), `docs/ORAL_EXAM.md` (42 answers) | Implemented | Rehearse | review — **PASS** (documents); rehearsal is the student's step |
-| R8a | Console that makes the mechanisms demonstrable on screen | `app/routes/console.py`, `templates/console.html`, `static/console.css`, `static/console.js` | Implemented and executed | none | `tests/test_console.py` (14) — **PASS** |
+| R8a | Console that makes the mechanisms demonstrable on screen | `app/routes/console.py`, seven RTL templates in `templates/`, `static/app.css`, `static/app.js` | Implemented and executed | none | `tests/test_console.py` (17): every nav route 200, dashboard contract, escaping — **PASS** |
 | R9 | Submit source + `Dockerfile` + `README.md` before the discussion | `scripts/package_submission.sh` → `cloudshare-it332-submission.zip` | Implemented and executed | Upload the archive to the course | archive built and its file list inspected — **PASS** |
 | R9a | Terminate EC2 and delete the bucket immediately after the discussion | `scripts/cleanup.sh` (typed confirmation, name-tag guard, version purge) | Implemented | Run once, after the demo | script review — **PASS** (safety design); execution **NOT VERIFIED** (no AWS) |
 | R10 | **Bonus +2:** load balancing between the two instances (e.g. Nginx) | `nginx/nginx.conf` (`least_conn`, `max_fails`, `/internal/` blocked), compose `bonus` profile | Implemented; no daemon here | `docker compose --profile bonus up -d` | config review — **NOT VERIFIED** (no Docker daemon) |
@@ -62,8 +68,11 @@ real HTTP.
 
 | Claim | Status in this workspace |
 |-------|--------------------------|
-| 95 unit/endpoint tests | **PASS** — `95 passed` |
-| Real HTTP Bully election and SIGKILL takeover | **PASS** — 9/9, takeover in 2.8 s |
+| 126 unit/endpoint tests | **PASS** — `126 passed` |
+| PDF / PNG / JPG / JPEG upload end to end, including Arabic and uppercase names | **PASS** — live multipart upload against the running node |
+| Renamed executable and truncated PDF rejected before S3 | **PASS** — 400 `content_mismatch` / `corrupted_file` |
+| Every sidebar route renders (7 pages) | **PASS** — all return 200 with no template errors |
+| Real HTTP Bully election and SIGKILL takeover | **PASS** — 9/9, takeover in 3.0 s |
 | Real S3 API upload, independent head_object, listing, presigned read, cross-node visibility | **PASS** — 15/15 against an S3-compatible endpoint |
 | Console renders leader/term/nodes/frames/upload proof/bucket listing | **PASS** — route and contract tests |
 | Docker build, compose topology, port mapping, Nginx distribution | **NOT VERIFIED** — no Docker daemon available here |

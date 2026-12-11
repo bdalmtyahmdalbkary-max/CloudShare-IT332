@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon with context %}
+{% block title %}مراقبة النظام{% endblock %}
+{% block heading %}مراقبة النظام{% endblock %}
+{% block subheading %}صحة التطبيق والتخزين ونبضات القلب{% endblock %}
+
+{% block body %}
+<section class="stats" aria-label="مؤشرات المراقبة">
+  <article class="stat">
+    <div class="stat-top"><span class="stat-label">حالة التطبيق</span><span class="stat-ico is-ok">{{ icon('check') }}</span></div>
+    <div class="stat-value" style="font-size:1.15rem" id="m-app">—</div>
+    <div class="stat-foot mono" id="m-app-node">{{ client_config.nodeId }}</div>
+  </article>
+  <article class="stat">
+    <div class="stat-top"><span class="stat-label">التخزين</span><span class="stat-ico is-cyan">{{ icon('cloud') }}</span></div>
+    <div class="stat-value" style="font-size:1.15rem" id="m-storage">—</div>
+    <div class="stat-foot" id="m-storage-reason">—</div>
+  </article>
+  <article class="stat">
+    <div class="stat-top"><span class="stat-label">عقد متصلة</span><span class="stat-ico">{{ icon('cluster') }}</span></div>
+    <div class="stat-value" id="m-nodes">—</div>
+    <div class="stat-foot">من إجمالي العقد المعروفة</div>
+  </article>
+  <article class="stat">
+    <div class="stat-top"><span class="stat-label">عمر آخر نبضة</span><span class="stat-ico">{{ icon('clock') }}</span></div>
+    <div class="stat-value" style="font-size:1.3rem" id="m-heartbeat">—</div>
+    <div class="stat-foot" id="m-heartbeat-foot">مهلة الفشل {{ client_config.failureTimeout }}s</div>
+  </article>
+</section>
+
+<div class="grid grid-2">
+  <section class="card" aria-labelledby="health-title">
+    <div class="card-head">
+      <div>
+        <h2 id="health-title">نقاط النهاية</h2>
+        <p class="muted">فحوصات تُنفَّذ فعلياً عند كل تحديث</p>
+      </div>
+      <button class="btn btn-ghost" id="run-probes" type="button">{{ icon('refresh') }} إعادة الفحص</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>المسار</th><th>النتيجة</th><th class="num">الزمن</th></tr></thead>
+        <tbody id="probe-body">
+          <tr><td colspan="3" class="cell-empty">جارٍ الفحص…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="nodes-mon-title">
+    <div class="card-head">
+      <div>
+        <h2 id="nodes-mon-title">أعمار النبضات</h2>
+        <p class="muted">كل عقدة وزمن آخر نبضة استُلمت منها</p>
+      </div>
+    </div>
+    <div class="node-list" id="monitor-nodes">
+      <div class="empty-state"><span class="ico">{{ icon('server') }}</span><span>جارٍ القراءة…</span></div>
+    </div>
+  </section>
+</div>
+
+<section class="card" aria-labelledby="events-title">
+  <div class="card-head">
+    <div>
+      <h2 id="events-title">سجل الأحداث</h2>
+      <p class="muted">أحداث التنسيق والفشل والتعافي</p>
+    </div>
+    <span class="badge" id="events-badge">—</span>
+  </div>
+  <ol class="log" id="events-log">
+    <li><span class="detail">لا أحداث بعد.</span></li>
+  </ol>
+</section>
+{% endblock %}

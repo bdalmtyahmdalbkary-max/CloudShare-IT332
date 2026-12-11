@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon with context %}
+{% block title %}الملفات المرفوعة{% endblock %}
+{% block heading %}الملفات المرفوعة{% endblock %}
+{% block subheading %}قائمة حقيقية من المخزن، مع روابط موقّعة مؤقتة{% endblock %}
+
+{% block body %}
+<section class="card" aria-labelledby="files-title">
+  <div class="card-head">
+    <div>
+      <h2 id="files-title">محتويات المخزن</h2>
+      <p class="muted mono">{{ endpoint }} · {{ bucket or '—' }} · {{ prefix }}</p>
+    </div>
+    <div class="actions">
+      <span class="badge" id="files-count">—</span>
+      <button class="btn btn-ghost" id="refresh-files" type="button">{{ icon('refresh') }} تحديث</button>
+      <a class="btn btn-primary" href="{{ url_for('console.upload_page') }}">{{ icon('upload') }} رفع ملف</a>
+    </div>
+  </div>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>الملف</th>
+          <th>النوع</th>
+          <th class="num">الحجم</th>
+          <th>آخر تعديل</th>
+          <th>الرابط</th>
+        </tr>
+      </thead>
+      <tbody id="files-body">
+        <tr><td colspan="5" class="cell-empty">جارٍ قراءة المخزن…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted" style="margin-top:12px">تُقرأ القائمة مباشرة من S3 وليست سجلاً محلياً. الروابط موقّعة وتنتهي صلاحيتها بعد 15 دقيقة.</p>
+</section>
+{% endblock %}

@@ -125,16 +125,17 @@ def test_outranked_candidate_defers_with_ok(two_node, monkeypatch):
 
 
 def test_election_endpoint_reports_leader(two_node, monkeypatch):
-    import app.routes.cluster as cluster_routes
-
     monkeypatch.setattr(election_service, "send", lambda *args, **kwargs: None)
     monkeypatch.setattr(election_service, "announce", lambda *args, **kwargs: None)
-    monkeypatch.setattr(cluster_routes.Config, "ELECTION_TIMEOUT", 1)
 
     from app import create_app
     from tests.conftest import make_config
 
-    app = create_app(make_config(PEERS=["node2"], PEER_PRIORITIES={"node2": 20}))
+    # The endpoint waits on the *running* app's ELECTION_TIMEOUT, so the short
+    # value must be set in the app config rather than on the imported class.
+    app = create_app(
+        make_config(PEERS=["node2"], PEER_PRIORITIES={"node2": 20}, ELECTION_TIMEOUT=1)
+    )
     app.config.update(TESTING=True)
     response = app.test_client().post("/election/start")
 

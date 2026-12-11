@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon with context %}
+{% block title %}التوثيق{% endblock %}
+{% block heading %}التوثيق{% endblock %}
+{% block subheading %}كيف يعمل النظام ومتطلبات مادة IT332{% endblock %}
+
+{% block body %}
+<div class="grid grid-main">
+  <div class="stack">
+    <section class="card doc" aria-labelledby="flow-title">
+      <h2 id="flow-title">مسار الطلب</h2>
+      <p>كل ملف يمر بأربع مراحل لا يمكن تجاوزها:</p>
+      <ul>
+        <li><strong>رفض مبكر:</strong> الامتداد والحجم والاسم يُتحقق منها قبل أي استدعاء شبكي.</li>
+        <li><strong>فحص التوقيع:</strong> تُقرأ أول 1024 بايت وآخر 4096 بايت لتصنيف المحتوى فعلياً، لا للثقة بنوع MIME القادم من المتصفح.</li>
+        <li><strong>الرفع إلى S3:</strong> <span class="mono">upload_fileobj</span> مع Content-Type صحيح وتشفير AES256.</li>
+        <li><strong>إثبات الوجود:</strong> <span class="mono">head_object</span> يطابق حجم الكائن بالحجم المرفوع قبل إعلان النجاح.</li>
+      </ul>
+      <h3>أكواد الحالة</h3>
+      <ul>
+        <li><span class="mono">200</span> — الملف مخزّن ومتحقَّق منه في S3.</li>
+        <li><span class="mono">400</span> — رفض تحقق، مع حقل <span class="mono">code</span> يحدد السبب بدقة.</li>
+        <li><span class="mono">503</span> — تعذّر الوصول إلى التخزين، مع سبب مصنّف بلا تفاصيل حساسة.</li>
+      </ul>
+      <h3>أسباب الرفض</h3>
+      <ul>
+        <li><span class="mono">invalid_name</span> · <span class="mono">unsupported_type</span> · <span class="mono">empty_file</span> · <span class="mono">too_large</span></li>
+        <li><span class="mono">content_mismatch</span> — البايتات لا تطابق الامتداد (ملف مُعاد تسميته).</li>
+        <li><span class="mono">corrupted_file</span> — PDF ناقص بلا علامة <span class="mono">%%EOF</span>.</li>
+      </ul>
+    </section>
+
+    <section class="card doc" aria-labelledby="bully-title">
+      <h2 id="bully-title">خوارزمية Bully</h2>
+      <ul>
+        <li>كل عقدة تعرف أولوية نفسها وأولوية كل نظيرة عبر <span class="mono">PEER_PRIORITIES</span>.</li>
+        <li>العقدة المرشحة ترسل <span class="mono">ELECTION</span> لكل من يفوقها أولوية وتنتظر <span class="mono">OK</span>.</li>
+        <li>إن لم يُجب أحد تعلن نفسها قائداً وترسل <span class="mono">COORDINATOR</span> بدورة جديدة.</li>
+        <li>القائد يبثّ <span class="mono">HEARTBEAT</span> كل ثانيتين؛ تجاوز مهلة الفشل يفتح انتخاباً تلقائياً.</li>
+      </ul>
+      <h3>لماذا لا توجد عمّال متعددة</h3>
+      <p>حالة الانتخاب تعيش في ذاكرة العملية. تشغيل أكثر من عامل Gunicorn يجعل الحاوية الواحدة تُجيب بقادة مختلفين — أي نظام موزّع وهمي. لذلك: عامل واحد، ستة عشر خيطاً.</p>
+    </section>
+
+    <section class="card doc" aria-labelledby="roles-title">
+      <h2 id="roles-title">توزيع الأدوار — ثلاثة طلاب</h2>
+      <div class="role-grid">
+        <div class="role-card">
+          <span class="badge is-info">الطالب الأول</span>
+          <h3>البنية السحابية</h3>
+          <ul>
+            <li>S3 Bucket وسياسة IAM الأقل صلاحية.</li>
+            <li>ربط الدور بخادم EC2 دون مفاتيح.</li>
+            <li>Security Groups والنشر.</li>
+          </ul>
+        </div>
+        <div class="role-card">
+          <span class="badge is-info">الطالب الثاني</span>
+          <h3>تطبيق Flask</h3>
+          <ul>
+            <li>مسار <span class="mono">/upload</span> وboto3.</li>
+            <li>التحقق من الامتداد والحجم والتوقيع.</li>
+            <li>الاستجابة والأكواد الصحيحة.</li>
+          </ul>
+        </div>
+        <div class="role-card">
+          <span class="badge is-info">الطالب الثالث</span>
+          <h3>الأنظمة الموزعة</h3>
+          <ul>
+            <li>Docker وحاويتان على خادم واحد.</li>
+            <li>Bully والنبضات والتعافي.</li>
+            <li>Nginx وتوزيع الحمل.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card" aria-labelledby="endpoints-title">
+      <div class="card-head">
+        <div>
+          <h2 id="endpoints-title">واجهات API</h2>
+          <p class="muted">متاحة على هذه العقدة الآن</p>
+        </div>
+      </div>
+      <dl class="kv">
+        <div class="kv-row"><dt><span class="mono">POST /upload</span></dt><dd>رفع ملف</dd></div>
+        <div class="kv-row"><dt><span class="mono">GET /api/dashboard</span></dt><dd>إحصاءات اللوحة</dd></div>
+        <div class="kv-row"><dt><span class="mono">GET /api/objects</span></dt><dd>قائمة المخزن</dd></div>
+        <div class="kv-row"><dt><span class="mono">GET /cluster/status</span></dt><dd>حالة التنسيق</dd></div>
+        <div class="kv-row"><dt><span class="mono">GET /leader</span></dt><dd>القائد الحالي</dd></div>
+        <div class="kv-row"><dt><span class="mono">POST /election/start</span></dt><dd>انتخاب يدوي</dd></div>
+        <div class="kv-row"><dt><span class="mono">GET /healthz</span></dt><dd>صحة التطبيق</dd></div>
+        <div class="kv-row"><dt><span class="mono">GET /readyz</span></dt><dd>جاهزية تشمل S3</dd></div>
+      </dl>
+    </section>
+
+    <section class="card doc" aria-labelledby="run-title">
+      <h2 id="run-title">التشغيل</h2>
+      <ul>
+        <li><span class="mono">docker compose up --build</span> — عقدتان ومعها Nginx اختيارياً.</li>
+        <li>العقدة الأولى على المنفذ <span class="mono">8000</span>، والثانية على <span class="mono">8001</span>.</li>
+        <li><span class="mono">./scripts/start.sh</span> يتحقق من الإعدادات قبل البناء.</li>
+        <li><span class="mono">./scripts/cleanup.sh</span> بعد المناقشة: إنهاء EC2 وحذف المخزن.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

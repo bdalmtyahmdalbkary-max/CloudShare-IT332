@@ -44,42 +44,80 @@ aws iam create-role --role-name CloudShareEC2S3Role \
 
 aws iam put-role-policy --role-name CloudShareEC2S3Role \
   --policy-name CloudShareLeastPrivilege \
-  --policy-document file://iam/ec2-s3-least-privilege.json
+  --policy-document file://iam/ec2-s3-least-privilege.rendered.json
 
 aws iam create-instance-profile --instance-profile-name CloudShareEC2Profile
 aws iam add-role-to-instance-profile \
   --instance-profile-name CloudShareEC2Profile --role-name CloudShareEC2S3Role
 ```
 
-Edit `iam/ec2-s3-least-privilege.json` first and replace **both** occurrences of
-`BUCKET_NAME_PLACEHOLDER` with your real bucket name. The policy intentionally ships without a concrete
-bucket so the same file cannot silently grant access to a bucket the operator did not choose:
+Render the policy for **your** bucket before attaching it. Order matters: the bucket name must be
+substituted first, because an inline policy referencing `BUCKET_NAME_PLACEHOLDER` grants access to a
+bucket that does not exist and the deployment then fails at the first upload.
 
 ```bash
-# fail loudly if the placeholder is still present
-grep -q BUCKET_NAME_PLACEHOLDER iam/ec2-s3-least-privilege.json && \
-  echo "edit the policy first: replace BUCKET_NAME_PLACEHOLDER"
+# 1. render (rejects a bad bucket name and verifies valid JSON)
+./iam/render-policy.sh "$S3_BUCKET"
+# -> iam/ec2-s3-least-privilege.rendered.json
 
-# or substitute in place, then verify against .env
-sed -i "s/BUCKET_NAME_PLACEHOLDER/${S3_BUCKET}/g" iam/ec2-s3-least-privilege.json
-grep -o "arn:aws:s3:::[^\"]*" iam/ec2-s3-least-privilege.json | sort -u
+# 2. confirm no placeholder survived and the ARNs name your bucket
+grep -o "arn:aws:s3:::[^\"]*" iam/ec2-s3-least-privilege.rendered.json | sort -u
+
+# 3. attach the rendered file (never the template)
+aws iam put-role-policy --role-name CloudShareEC2S3Role \
+  --policy-name CloudShareLeastPrivilege \
+  --policy-document file://iam/ec2-s3-least-privilege.rendered.json
 ```
 
 The bucket named here, the `S3_BUCKET` in `.env`, and the bucket you create must be the same string; the
 application never contains a bucket literal, so the policy and the environment are the only two places to
 keep in sync.
 
-## 3. Launch EC2
+## 3. Create the Security Group first
+
+The group must exist **before** the instance, because the instance is launched with this group's
+actual `sg-...` id. Creating the group after launch (as an earlier revision of this runbook did) means
+`run-instances` either fails or silently attaches the default group, which is the wrong firewall.
 
 ```bash
-aws ec2 run-instances \
+SG=$(aws ec2 create-security-group \
+       --group-name cloudshare-sg \
+       --description "CloudShare IT332 demo: 80 public, SSH 22, nodes 8000-8001" \
+       --query GroupId --output text)
+echo "Security group: $SG"
+
+# SSH: this operator only.
+aws ec2 authorize-security-group-ingress --group-id "$SG" \
+  --protocol tcp --port 22 --cidr "$(curl -s ifconfig.me)/32"
+# Public HTTP: Nginx (bonus) and the demo entry point.
+aws ec2 authorize-security-group-ingress --group-id "$SG" \
+  --protocol tcp --port 80 --cidr 0.0.0.0/0
+# The two node ports, operator-only. Container port 5000 is never published
+# directly: Docker maps 8000/8001 onto it, so it needs no inbound rule.
+aws ec2 authorize-security-group-ingress --group-id "$SG" \
+  --protocol tcp --port 8000-8001 --cidr "$(curl -s ifconfig.me)/32"
+```
+
+Deliberately **not** opened: `5000` (container-internal), `9100` (lab emulator, loopback only),
+`22` from `0.0.0.0/0`. Verify with:
+`aws ec2 describe-security-groups --group-ids "$SG" --query 'SecurityGroups[0].IpPermissions'`
+
+## 4. Launch EC2 with that group
+
+```bash
+INSTANCE=$(aws ec2 run-instances \
   --image-id resolve:ssm:/aws/service/canonical/ubuntu/server/22.04/stable/current/amd64/hvm/ebs-gp2/ami-id \
   --instance-type t3.micro \
   --iam-instance-profile Name=CloudShareEC2Profile \
+  --security-group-ids "$SG" \
   --metadata-options 'HttpTokens=required,HttpEndpoint=enabled,HttpPutResponseHopLimit=2' \
   --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=cloudshare}]' \
-  --query 'Instances[0].InstanceId' --output text
+  --query 'Instances[0].InstanceId' --output text)
+echo "Instance: $INSTANCE"
 ```
+
+The `--security-group-ids "$SG"` argument is the part that must not be skipped; an instance launched
+without it inherits the VPC default group.
 
 `--metadata-options` is not cosmetic. Two values matter for this deployment:
 
@@ -103,23 +141,7 @@ The app does not hardcode any of this: botocore negotiates the IMDSv2 token flow
 back gracefully when the endpoint is unreachable, which is why the failure surfaces as a clear
 `no_credentials` reason on `/upload` instead of a stack trace.
 
-Record the instance id, then create a least-privilege Security Group:
-
-```bash
-SG=$(aws ec2 create-security-group --group-name cloudshare-sg \
-     --description "CloudShare demo" --query GroupId --output text)
-
-aws ec2 authorize-security-group-ingress --group-id "$SG" \
-  --protocol tcp --port 22 --cidr "$(curl -s ifconfig.me)/32"
-aws ec2 authorize-security-group-ingress --group-id "$SG" \
-  --protocol tcp --port 80 --cidr 0.0.0.0/0
-aws ec2 authorize-security-group-ingress --group-id "$SG" \
-  --protocol tcp --port 8000-8001 --cidr "$(curl -s ifconfig.me)/32"
-```
-
-Do **not** open 5000. It is the container-internal port and is reached by Docker's port mapping only.
-
-## 4. Install Docker on the instance
+## 4b. Install Docker on the instance
 
 ```bash
 ssh -i key.pem ubuntu@<public-ip>

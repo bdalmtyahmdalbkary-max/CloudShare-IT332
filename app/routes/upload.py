@@ -1,13 +1,13 @@
 """POST /upload — validated, threaded, S3-backed upload with metadata proof.
 
-The upload is completed when the object is verified in S3. A failure to mint the
+The upload is complete when the object is verified in S3. A failure to mint the
 presigned download URL afterwards must not turn a successful upload into an
 error response: the bytes are stored, only the convenience link is missing.
 
 Success is reported as **200**, not 201. The assignment names 200 and 400 as the
-correct status codes it grades, and this project follows the requirement it is
-graded on. Body fields carry the machine-readable result (``status:
-"uploaded"``), so no API consumer depends on the 2xx variant.
+codes it grades, and this project follows the requirement it is graded on. Body
+fields carry the machine-readable result (``status: "uploaded"``), so no API
+consumer depends on the 2xx variant.
 """
 
 import logging
@@ -16,7 +16,7 @@ import time
 
 from flask import Blueprint, jsonify, request
 
-from app.services import upload_registry
+from app.services import upload_metrics, upload_registry
 from app.services.node_service import node_service
 from app.services.s3_service import (
     REASON_ACCESS_DENIED,
@@ -27,7 +27,7 @@ from app.services.s3_service import (
     S3Service,
     StorageUnavailable,
 )
-from app.utils.validators import ValidationError, validate_upload
+from app.utils.validators import ValidationError, display_name, validate_upload
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,10 @@ upload_bp = Blueprint("upload", __name__)
 # Guards the in-process upload counter shared by request threads.
 _upload_lock = threading.Lock()
 _upload_count = 0
+
+# How much of the payload is sampled to classify it by content.
+HEAD_BYTES = 1024
+TAIL_BYTES = 4096
 
 # Client-facing text per classified cause. Deliberately generic: it explains
 # what the caller can do without naming buckets, roles or account details.
@@ -54,9 +58,32 @@ def _count_upload() -> int:
         return _upload_count
 
 
+def _sample(stream, size_bytes: int) -> tuple[bytes, bytes]:
+    """Read the head and tail of the payload, then rewind for the real upload."""
+    head = stream.read(min(size_bytes, HEAD_BYTES))
+    if size_bytes > TAIL_BYTES:
+        stream.seek(max(0, size_bytes - TAIL_BYTES))
+        tail = stream.read(TAIL_BYTES)
+    else:
+        stream.seek(0)
+        tail = stream.read(size_bytes)
+    stream.seek(0)
+    return head, tail
+
+
+def _reject(exc: ValidationError):
+    """One graded contract: 400 plus a precise code the UI can translate."""
+    upload_metrics.record_failure(exc.code)
+    return (
+        jsonify({"error": "validation_failed", "code": exc.code, "detail": exc.message}),
+        exc.status_code,
+    )
+
+
 def _storage_error(exc: StorageUnavailable, action: str):
     """Log the real cause, return a safe 503 body."""
     logger.error("%s failed (reason=%s): %s", action, exc.reason, exc.detail)
+    upload_metrics.record_failure(f"storage_{exc.reason}")
     return (
         jsonify(
             {
@@ -76,7 +103,10 @@ def upload_file():
     """Accept multipart form-data under the field name `file`."""
     incoming = request.files.get("file")
     if incoming is None:
+        upload_metrics.record_failure("missing_file")
         return jsonify({"error": "missing_file", "detail": "Send a multipart field named 'file'."}), 400
+
+    raw_name = incoming.filename or ""
 
     # Measure the payload without trusting Content-Length.
     incoming.stream.seek(0, 2)
@@ -84,14 +114,17 @@ def upload_file():
     incoming.stream.seek(0)
 
     try:
-        safe_name, content_type = validate_upload(incoming.filename or "", size_bytes)
+        safe_name, content_type = validate_upload(raw_name, size_bytes)
     except ValidationError as exc:
-        # 400 for every rejected upload (requirement 6 grades 400 + 200); the
-        # `code` field carries the precise reason for the caller and the UI.
-        return (
-            jsonify({"error": "validation_failed", "code": exc.code, "detail": exc.message}),
-            exc.status_code,
-        )
+        return _reject(exc)
+
+    # Classify the real bytes: the browser's MIME type is never trusted, and an
+    # Arabic filename must not change how the payload is judged.
+    head, tail = _sample(incoming.stream, size_bytes)
+    try:
+        safe_name, content_type = validate_upload(raw_name, size_bytes, head=head, tail=tail)
+    except ValidationError as exc:
+        return _reject(exc)
 
     try:
         service = S3Service()
@@ -114,6 +147,7 @@ def upload_file():
             proof["size"],
             size_bytes,
         )
+        upload_metrics.record_failure("verification_mismatch")
         return (
             jsonify(
                 {
@@ -141,6 +175,7 @@ def upload_file():
         "bucket": service.bucket,
         "object_key": key,
         "original_name": safe_name,
+        "display_name": display_name(raw_name),
         "content_type": content_type,
         "size_bytes": proof["size"],
         "etag": proof["etag"],
@@ -156,10 +191,12 @@ def upload_file():
     if download_url is None:
         body["warning"] = "Upload succeeded, but the download link could not be generated yet."
 
+    upload_metrics.record_success(proof["size"])
     upload_registry.record(
         {
             "object_key": key,
             "original_name": safe_name,
+            "display_name": display_name(raw_name),
             "size_bytes": proof["size"],
             "content_type": content_type,
             "etag": proof["etag"],

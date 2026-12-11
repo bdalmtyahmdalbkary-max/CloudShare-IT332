@@ -34,6 +34,7 @@ def test_heartbeat_endpoint_refreshes_clock(follower):
     response = app.test_client().post(
         "/internal/heartbeat",
         json={"term": 2, "leader_id": "node2", "priority": 20},
+        headers={"X-Internal-Token": "test-token"},
         environ_base={"REMOTE_ADDR": "172.18.0.3"},
     )
     assert response.status_code == 200
@@ -49,6 +50,7 @@ def test_heartbeat_rejects_stale_term(follower):
     response = app.test_client().post(
         "/internal/heartbeat",
         json={"term": 1, "leader_id": "node2"},
+        headers={"X-Internal-Token": "test-token"},
         environ_base={"REMOTE_ADDR": "172.18.0.3"},
     )
     assert response.get_json()["accepted"] is False
@@ -64,9 +66,8 @@ def test_internal_endpoint_blocks_public_ip(client):
 
 
 def test_internal_endpoint_blocks_wrong_token(client, monkeypatch):
-    from app.config import Config
-
-    monkeypatch.setattr(Config, "INTERNAL_TOKEN", "expected-secret")
+    # The guard reads the running app's token, so override it there.
+    client.application.config["INTERNAL_TOKEN"] = "expected-secret"
     response = client.post(
         "/internal/election",
         json={"term": 3, "candidate": "node2", "priority": 20},

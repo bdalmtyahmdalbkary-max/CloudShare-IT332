@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon with context %}
+{% block title %}الأنظمة الموزعة{% endblock %}
+{% block heading %}الأنظمة الموزعة{% endblock %}
+{% block subheading %}انتخاب Bully · نبضات القلب · التعافي التلقائي{% endblock %}
+
+{% block body %}
+<section class="card" aria-labelledby="verdict-title">
+  <div class="card-head">
+    <div>
+      <h2 id="verdict-title">القائد الحالي</h2>
+      <p class="muted">يُحسم بالأولوية الأعلى وبالدورة الأحدث</p>
+    </div>
+    <form id="election-form" method="post" action="/election/start">
+      <button class="btn btn-ink" type="submit" id="election-btn">{{ icon('bolt') }} بدء انتخاب</button>
+    </form>
+  </div>
+  <div class="grid grid-3">
+    <div class="kv-row" style="border:0;padding:0">
+      <dt>القائد</dt><dd class="mono" id="c-leader">—</dd>
+    </div>
+    <div class="kv-row" style="border:0;padding:0">
+      <dt>الدورة</dt><dd class="mono" id="c-term">—</dd>
+    </div>
+    <div class="kv-row" style="border:0;padding:0">
+      <dt>حالة الانتخاب</dt><dd class="mono" id="c-state">—</dd>
+    </div>
+  </div>
+  <div id="c-split" class="alert is-bad" hidden style="margin-top:14px">
+    <span class="alert-ico">{{ icon('alert') }}</span>
+    <div><strong>انقسام في القيادة</strong><span>عقدتان تعلنان قيادة مختلفتين — راجع الاتصال بين الحاويتين.</span></div>
+  </div>
+</section>
+
+<div class="grid grid-main">
+  <section class="card" aria-labelledby="nodes-title">
+    <div class="card-head">
+      <div>
+        <h2 id="nodes-title">العقد</h2>
+        <p class="muted">مرتبة حسب الأولوية — الأعلى يفوز</p>
+      </div>
+      <span class="badge" id="nodes-badge">—</span>
+    </div>
+    <div class="node-list" id="cluster-nodes">
+      <div class="empty-state"><span class="ico">{{ icon('server') }}</span><span>جارٍ قراءة حالة العقد…</span></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="params-title">
+    <div class="card-head">
+      <div>
+        <h2 id="params-title">معاملات التنسيق</h2>
+        <p class="muted">من إعدادات هذه العقدة</p>
+      </div>
+    </div>
+    <dl class="kv">
+      <div class="kv-row"><dt>فترة النبضة</dt><dd class="mono">{{ client_config.heartbeatInterval }}s</dd></div>
+      <div class="kv-row"><dt>مهلة الفشل</dt><dd class="mono">{{ client_config.failureTimeout }}s</dd></div>
+      <div class="kv-row"><dt>مهلة الانتخاب</dt><dd class="mono" id="c-election-timeout">—</dd></div>
+      <div class="kv-row"><dt>وضع التشغيل</dt><dd id="c-mode">—</dd></div>
+      <div class="kv-row"><dt>العقد النظيرة</dt><dd class="mono">{{ client_config.singleNode and '—' or 'مُهيّأة' }}</dd></div>
+    </dl>
+    <div class="divider"></div>
+    <p class="muted doc">عند توقف القائد تتجاوز النبضة مهلة الفشل، فتبدأ العقدة الباقية انتخاباً وتعلن نفسها قائداً للدورة التالية.</p>
+  </section>
+</div>
+
+<section class="card" aria-labelledby="frames-title">
+  <div class="card-head">
+    <div>
+      <h2 id="frames-title">رسائل البروتوكول</h2>
+      <p class="muted">ELECTION · OK · COORDINATOR · HEARTBEAT</p>
+    </div>
+    <span class="badge" id="frames-badge">—</span>
+  </div>
+  <ol class="log" id="frames-log">
+    <li><span class="detail">لا رسائل تنسيق بعد.</span></li>
+  </ol>
+</section>
+{% endblock %}

@@ -60,11 +60,29 @@ def test_console_page_renders_identity_and_bucket(console_client):
     assert response.status_code == 200
 
     body = response.get_data(as_text=True)
+    assert 'dir="rtl"' in body
     assert "CloudShare" in body
     assert "node1" in body
     assert "cloudshare-bucket" in body
-    assert "Cluster coordination" in body
-    assert "Upload to S3" in body
+    assert "لوحة التحكم" in body
+    # Every navigation target exists as a route; none are decorative labels.
+    for path in ("/upload", "/files", "/cluster", "/monitor", "/docs", "/settings"):
+        assert f'href="{path}"' in body, path
+
+
+def test_every_navigation_page_renders(console_client):
+    """The sidebar must not contain links to pages that do not exist."""
+    for path, marker in [
+        ("/upload", "اسحب الملف هنا"),
+        ("/files", "محتويات المخزن"),
+        ("/cluster", "القائد الحالي"),
+        ("/monitor", "نقاط النهاية"),
+        ("/docs", "خوارزمية Bully"),
+        ("/settings", "هوية العقدة"),
+    ]:
+        response = console_client.get(path)
+        assert response.status_code == 200, path
+        assert marker in response.get_data(as_text=True), path
 
 
 def test_console_page_escapes_untrusted_configuration(monkeypatch):
@@ -191,8 +209,34 @@ def test_api_objects_returns_a_live_listing(console_client):
     assert body["ok"] is True
     assert body["bucket"] == "cloudshare-bucket"
     assert body["count"] == 1
+    assert body["total_bytes"] == 481223
     assert body["objects"][0]["key"].endswith("report.pdf")
     assert body["objects"][0]["download_url"].startswith("https://")
+
+
+def test_api_dashboard_reports_real_inventory_and_metrics(console_client, s3_stub):
+    """Every dashboard number must trace back to S3 or the process counters."""
+    import io
+
+    from tests.conftest import PDF_BYTES
+
+    upload = console_client.post(
+        "/upload",
+        data={"file": (io.BytesIO(PDF_BYTES), "تقرير.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert upload.status_code == 200
+
+    body = console_client.get("/api/dashboard").get_json()
+
+    assert body["inventory"]["ok"] is True
+    assert body["inventory"]["count"] == 1
+    assert body["inventory"]["total_bytes"] == 481223
+    # The bucket listing is the source: one PDF object is listed by the stub.
+    assert body["by_type"]["pdf"] == 1
+    assert body["metrics"]["successes"] == 1
+    assert body["metrics"]["failures"] == 0
+    assert body["cluster"]["local"]["node_id"] == "node1"
 
 
 def test_api_objects_returns_503_when_storage_is_down(console_client):

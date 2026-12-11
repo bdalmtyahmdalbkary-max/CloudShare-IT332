@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon with context %}
+{% block title %}رفع الملفات{% endblock %}
+{% block heading %}رفع الملفات{% endblock %}
+{% block subheading %}PDF · PNG · JPG · JPEG — تحقق من التوقيع ثم تخزين في S3{% endblock %}
+
+{% block body %}
+<div class="grid grid-main">
+  <section class="card" aria-labelledby="upload-title">
+    <div class="card-head">
+      <div>
+        <h2 id="upload-title">اختر ملفاً لرفعه</h2>
+        <p class="muted">يُتحقق من الامتداد والحجم وتوقيع المحتوى قبل الإرسال</p>
+      </div>
+      <span class="badge is-info">الحد {{ max_upload_mb }} م.ب</span>
+    </div>
+
+    <div class="dropzone" id="dropzone" tabindex="0" role="button"
+         aria-label="اسحب ملفاً هنا أو اضغط للاختيار" aria-describedby="dz-hint">
+      <input type="file" id="file-input" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" hidden>
+      <span class="dz-icon">{{ icon('upload') }}</span>
+      <p class="dz-title">اسحب الملف هنا أو <span class="link">تصفّح جهازك</span></p>
+      <p class="dz-meta" id="dz-hint">حتى {{ max_upload_mb }} م.ب للملف الواحد</p>
+      <div class="dz-types">
+        <span class="badge is-info">PDF</span>
+        <span class="badge is-info">PNG</span>
+        <span class="badge is-info">JPG</span>
+        <span class="badge is-info">JPEG</span>
+      </div>
+    </div>
+
+    <div class="selected" id="selected" hidden>
+      <span class="file-ico" id="sel-icon">{{ icon('files') }}</span>
+      <div class="selected-body">
+        <p class="selected-name" id="sel-name"></p>
+        <p class="selected-size" id="sel-size"></p>
+      </div>
+      <button class="btn btn-ghost" id="clear-file" type="button">إزالة</button>
+      <button class="btn btn-primary" id="start-upload" type="button">{{ icon('upload') }} رفع</button>
+    </div>
+
+    <div class="progress" id="progress" hidden><span id="progress-bar"></span></div>
+    <p class="muted" id="progress-text" hidden style="margin-top:8px"></p>
+
+    <dl class="proof" id="proof" hidden>
+      <div class="proof-row"><dt>اسم الكائن</dt><dd class="mono" id="p-key"></dd></div>
+      <div class="proof-row"><dt>المخزن</dt><dd class="mono" id="p-bucket"></dd></div>
+      <div class="proof-row"><dt>النوع</dt><dd class="mono" id="p-type"></dd></div>
+      <div class="proof-row"><dt>الحجم</dt><dd class="mono" id="p-size"></dd></div>
+      <div class="proof-row"><dt>ETag</dt><dd class="mono" id="p-etag"></dd></div>
+      <div class="proof-row"><dt>نُفّذ على</dt><dd class="mono" id="p-node"></dd></div>
+      <div class="proof-row"><dt>التحقق</dt><dd><span class="badge is-ok" id="p-verified">{{ icon('check') }} مطابقة head_object</span></dd></div>
+      <div class="proof-row" id="p-link-row"><dt>رابط التنزيل</dt><dd><a id="p-link" href="#" target="_blank" rel="noopener">فتح الرابط الموقّع</a></dd></div>
+    </dl>
+  </section>
+
+  <div class="stack">
+    <section class="card" aria-labelledby="hist-title">
+      <div class="card-head">
+        <div>
+          <h2 id="hist-title">سجل هذه العقدة</h2>
+          <p class="muted">آخر ما استُلم على {{ client_config.nodeId }}</p>
+        </div>
+      </div>
+      <div id="upload-history">
+        <div class="empty-state"><span class="ico">{{ icon('clock') }}</span><span>لا عمليات بعد في هذه الجلسة</span></div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="rules-title">
+      <div class="card-head">
+        <div>
+          <h2 id="rules-title">قواعد التحقق</h2>
+          <p class="muted">مطبّقة على الخادم، لا في المتصفح فقط</p>
+        </div>
+      </div>
+      <div class="kv">
+        <div class="kv-row"><dt>الامتدادات</dt><dd class="mono">{{ allowed_extensions|join(' ') }}</dd></div>
+        <div class="kv-row"><dt>الحجم الأقصى</dt><dd class="mono">{{ max_upload_mb }} MB</dd></div>
+        <div class="kv-row"><dt>فحص المحتوى</dt><dd>توقيع الملف (magic bytes)</dd></div>
+        <div class="kv-row"><dt>سلامة PDF</dt><dd>وجود <span class="mono">%PDF-</span> و<span class="mono">%%EOF</span></dd></div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

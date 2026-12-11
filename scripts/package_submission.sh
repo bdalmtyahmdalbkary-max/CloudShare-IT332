@@ -33,7 +33,7 @@ INCLUDE = [
     "app", "tests", "scripts", "iam", "nginx", "docs",
     "Dockerfile", "docker-compose.yml", "wsgi.py",
     "requirements.txt", "requirements-dev.txt",
-    "README.md", ".env.example", ".dockerignore",
+    "README.md", "CHANGELOG.md", ".env.example", ".dockerignore",
 ]
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", ".git", "node_modules"}
 SKIP_FILES = {".env"}

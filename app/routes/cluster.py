@@ -3,9 +3,8 @@
 import logging
 import time
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
-from app.config import Config
 from app.services import election_service
 from app.services.node_service import node_service
 from app.utils.json_safe import finite_or_none
@@ -63,15 +62,16 @@ def node_status():
 @cluster_bp.get("/cluster/status")
 def cluster_status():
     state = node_service.snapshot()
+    settings = current_app.config
     return jsonify(
         {
             "observer": state["node_id"],
             "leader_id": state["leader_id"],
             "term": state["term"],
             "election_state": state["election_state"],
-            "heartbeat_interval_seconds": Config.HEARTBEAT_INTERVAL,
-            "failure_timeout_seconds": Config.FAILURE_TIMEOUT,
-            "election_timeout_seconds": Config.ELECTION_TIMEOUT,
+            "heartbeat_interval_seconds": settings.get("HEARTBEAT_INTERVAL"),
+            "failure_timeout_seconds": settings.get("FAILURE_TIMEOUT"),
+            "election_timeout_seconds": settings.get("ELECTION_TIMEOUT"),
             "nodes": _node_payload(),
             "messages": node_service.messages(),
         }
@@ -102,7 +102,10 @@ def start_election():
     if not node_service.snapshot()["peers"]:
         return jsonify({"error": "no_peers", "detail": "Single-node mode; election is trivial."}), 400
 
-    result = election_service.run_election("manual", wait_for_coordinator=Config.ELECTION_TIMEOUT + 1)
+    result = election_service.run_election(
+        "manual",
+        wait_for_coordinator=current_app.config.get("ELECTION_TIMEOUT", 6) + 1,
+    )
     body = {
         "status": "completed" if result["election_state"] == "stable" else "pending",
         "leader_id": result["leader_id"],

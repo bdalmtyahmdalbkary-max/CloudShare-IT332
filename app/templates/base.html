@@ -1,14 +1,122 @@
+{% from "_icons.html" import icon with context %}
 <!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CloudShare &middot; {{ node_id }}</title>
-  <meta name="description" content="CloudShare IT332 operations console: Bully leader election, heartbeat failover and S3-verified uploads.">
-  <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1220'/%3E%3Cpath d='M8 20V12l6-4 6 4v8l-6 4z' fill='none' stroke='%2357d6c4' stroke-width='2'/%3E%3C/svg%3E">
+  <title>{% block title %}لوحة التحكم{% endblock %} · CloudShare</title>
+  <meta name="description" content="CloudShare — منصة مشاركة ملفات سحابية موثوقة: رفع إلى Amazon S3، تحقق فوري، وانتخاب قائد بين عقدتين.">
+  <meta name="theme-color" content="#14213D">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2314213D'/%3E%3Cpath d='M9 20.5a4 4 0 010-8 5.5 5.5 0 0110.6-1.4A3.8 3.8 0 0123 20.5z' fill='none' stroke='%2306B6D4' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
-<body>
-{% block body %}{% endblock %}
+<body data-page="{{ active|default('dashboard') }}">
+<div class="app">
+  <aside class="sidebar" id="sidebar" aria-label="التنقل الرئيسي">
+    <div class="brand">
+      <span class="brand-mark">{{ icon('cloud') }}</span>
+      <span class="brand-text">
+        <strong>CloudShare</strong>
+        <small>خدمة مشاركة ملفات سحابية</small>
+      </span>
+    </div>
+
+    <nav class="nav">
+      <p class="nav-label">مساحة العمل</p>
+      <a class="nav-item {{ 'is-active' if active == 'dashboard' }}" href="{{ url_for('console.index') }}">
+        {{ icon('dashboard') }}<span>لوحة التحكم</span>
+      </a>
+      <a class="nav-item {{ 'is-active' if active == 'upload' }}" href="{{ url_for('console.upload_page') }}">
+        {{ icon('upload') }}<span>رفع الملفات</span>
+      </a>
+      <a class="nav-item {{ 'is-active' if active == 'files' }}" href="{{ url_for('console.files_page') }}">
+        {{ icon('files') }}<span>الملفات المرفوعة</span>
+      </a>
+
+      <p class="nav-label">البنية الموزعة</p>
+      <a class="nav-item {{ 'is-active' if active == 'cluster' }}" href="{{ url_for('console.cluster_page') }}">
+        {{ icon('cluster') }}<span>الأنظمة الموزعة</span>
+      </a>
+      <a class="nav-item {{ 'is-active' if active == 'monitor' }}" href="{{ url_for('console.monitor_page') }}">
+        {{ icon('monitor') }}<span>مراقبة النظام</span>
+      </a>
+
+      <p class="nav-label">معلومات</p>
+      <a class="nav-item {{ 'is-active' if active == 'docs' }}" href="{{ url_for('console.docs_page') }}">
+        {{ icon('docs') }}<span>التوثيق</span>
+      </a>
+      <a class="nav-item {{ 'is-active' if active == 'settings' }}" href="{{ url_for('console.settings_page') }}">
+        {{ icon('settings') }}<span>الإعدادات</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="storage-mini">
+        <div class="storage-mini-head">
+          <span class="dot" id="storage-dot"></span>
+          <span id="storage-text">جارٍ التحقق من التخزين…</span>
+        </div>
+        <p class="mono ellipsis" id="storage-bucket" title="{{ client_config.bucket }}">{{ client_config.bucket or 'لم يُضبط S3_BUCKET' }}</p>
+      </div>
+    </div>
+  </aside>
+
+  <div class="backdrop" id="backdrop" hidden></div>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn burger" id="sidebar-toggle" type="button" aria-label="فتح القائمة" aria-controls="sidebar" aria-expanded="false">
+        {{ icon('menu') }}
+      </button>
+      <div class="page-heading">
+        <h1>{% block heading %}لوحة التحكم{% endblock %}</h1>
+        <p class="muted">{% block subheading %}نظرة شاملة على العقد والتخزين{% endblock %}</p>
+      </div>
+      <div class="topbar-side">
+        <span class="chip" title="القائد الحالي">
+          <span class="chip-label">القائد</span>
+          <span class="mono" id="leader-chip-value">—</span>
+        </span>
+        <span class="chip chip-node" title="هوية هذه العقدة">
+          <span class="dot dot-live"></span>
+          <span class="mono">{{ client_config.nodeId }}</span>
+          <span class="chip-sep"></span>
+          <span class="mono">أولوية {{ client_config.priority }}</span>
+        </span>
+        <span class="chip chip-storage">
+          <span class="dot" id="storage-dot-top"></span>
+          <span id="storage-text-top">التخزين…</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="content">
+      {% if config_problems %}
+      <section class="alert alert-warn" role="status">
+        <span class="alert-ico">{{ icon('alert') }}</span>
+        <div>
+          <strong>تحذيرات في الإعدادات</strong>
+          <ul>{% for problem in config_problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+        </div>
+      </section>
+      {% endif %}
+      {% block body %}{% endblock %}
+    </main>
+
+    <footer class="foot">
+      <span class="mono" id="footer-status">جارٍ الاتصال…</span>
+      <span class="muted">حاويتان · مخزن واحد · قائد منتخب · تعافٍ تلقائي</span>
+    </footer>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<script>window.CLOUDSHARE = {{ client_config|tojson }};</script>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

@@ -50,13 +50,63 @@ request must not be reported as failed. Only a failed `put` or `head_object` pro
 }
 ```
 
-Allowlist: `.pdf .png .jpg .jpeg .webp .txt .csv .json .md .zip .docx`.
+Allowlist: `.pdf .png .jpg .jpeg .webp .txt .csv .json .md .zip .docx`. Extension
+case does not matter (`REPORT.PDF` is accepted and normalised). Non-ASCII names are
+accepted: the stem is sanitised separately from the extension, so `ملف.pdf` becomes
+`file.pdf` while `display_name` keeps the original text.
 
-## GET / · demo console
+Rejection contract (all HTTP **400**, with a machine-readable `code`):
 
-The operations console: leader and term, every node with its priority and reachability, the last protocol
-frames, the upload form with its verification proof, and a live bucket listing. Served by the same Flask
-process that answers this API.
+| `code` | Cause |
+|--------|-------|
+| `invalid_name` | empty or unsafe filename |
+| `unsupported_type` | extension outside the allowlist |
+| `empty_file` | zero bytes |
+| `too_large` | above `MAX_UPLOAD_MB` |
+| `content_mismatch` | bytes do not match the extension (renamed file) |
+| `corrupted_file` | PDF without `%PDF-` or without `%%EOF` |
+
+The request's MIME type is never trusted: the payload is classified from its own
+signature (`%PDF-`, PNG magic, JPEG SOI, `RIFF….WEBP`, ZIP header).
+
+## GET / · dashboard
+
+Seven server-rendered pages, all served by the same Flask process that answers
+this API. Every sidebar entry resolves to a real route:
+
+| Path | Page |
+|------|------|
+| `/` | dashboard: real statistics, recent files, node list, storage panel |
+| `/upload` | drag-and-drop uploader with preview, progress and history |
+| `/files` | live bucket listing with presigned links |
+| `/cluster` | coordinator, nodes, priorities, protocol frames |
+| `/monitor` | live probes, heartbeat ages, event log |
+| `/docs` | in-app documentation and the three-student role split |
+| `/settings` | effective configuration and a runnable self-check |
+
+## GET /api/dashboard
+
+The dashboard's data. Statistics are derived, never seeded:
+
+```json
+{
+  "inventory": {"ok": true, "bucket": "...", "count": 4, "total_bytes": 1832044,
+                "reason": null, "endpoint": "aws", "prefix": "uploads/"},
+  "by_type": {"pdf": 2, "image": 1, "other": 1},
+  "metrics": {"successes": 4, "failures": 1,
+              "failures_by_code": {"unsupported_type": 1},
+              "bytes_stored": 1832044, "last_success_at": 1764200000.0},
+  "cluster": {"local": {...}, "nodes": [...], "split_brain": false},
+  "storage": {"connected": true, "credential_source": "instance-role"},
+  "used_ratio": 0.07,
+  "max_upload_bytes": 26214400
+}
+```
+
+`count`, `total_bytes` and `by_type` come from `list_objects_v2`; `metrics` are
+this process's locked upload counters; `cluster` is the live node view. When the
+bucket cannot be read, `inventory.ok` is `false` and the UI says "unavailable"
+instead of showing zeros.
 
 ## GET /api/state
 
