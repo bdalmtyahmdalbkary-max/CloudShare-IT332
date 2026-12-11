@@ -1,0 +1,86 @@
+services:
+  node1:
+    build: .
+    image: cloudshare-node:latest
+    container_name: cloudshare-node1
+    environment:
+      # Production mode makes the app refuse to start with a weak internal
+      # token or an unusable bucket name instead of failing during the demo.
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      NODE_ID: node1
+      NODE_PRIORITY: "10"
+      NODE_PORT: "5000"
+      PEERS: "node2"
+      # Required for the Bully comparison: node1 must know that node2 outranks it.
+      PEER_PRIORITIES: "node2=20"
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET in .env}
+      S3_PREFIX: ${S3_PREFIX:-uploads/}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-2}
+      FAILURE_TIMEOUT_SECONDS: ${FAILURE_TIMEOUT_SECONDS:-6}
+      ELECTION_TIMEOUT_SECONDS: ${ELECTION_TIMEOUT_SECONDS:-6}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+    ports:
+      - "8000:5000"
+    networks:
+      - cloudshare-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5000/healthz"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+      start_period: 20s
+
+  node2:
+    build: .
+    image: cloudshare-node:latest
+    container_name: cloudshare-node2
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      NODE_ID: node2
+      NODE_PRIORITY: "20"
+      NODE_PORT: "5000"
+      PEERS: "node1"
+      PEER_PRIORITIES: "node1=10"
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET in .env}
+      S3_PREFIX: ${S3_PREFIX:-uploads/}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-2}
+      FAILURE_TIMEOUT_SECONDS: ${FAILURE_TIMEOUT_SECONDS:-6}
+      ELECTION_TIMEOUT_SECONDS: ${ELECTION_TIMEOUT_SECONDS:-6}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+    ports:
+      - "8001:5000"
+    networks:
+      - cloudshare-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5000/healthz"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+      start_period: 20s
+
+  # Optional bonus: reverse proxy in front of both nodes.
+  # Start with:  docker compose --profile bonus up -d
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: cloudshare-nginx
+    depends_on:
+      - node1
+      - node2
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - cloudshare-net
+    profiles:
+      - bonus
+
+networks:
+  cloudshare-net:
+    driver: bridge

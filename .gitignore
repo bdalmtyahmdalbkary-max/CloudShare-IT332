@@ -1,0 +1,27 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+.venv-test/
+venv/
+
+# Secrets — never commit real values
+.env
+.env.*
+!.env.example
+
+# Local artefacts
+# Rendered IAM policy contains the real bucket name; regenerate with iam/render-policy.sh
+iam/ec2-s3-least-privilege.rendered.json
+*.log
+logs/
+.DS_Store
+node_modules/
+dist/
+
+# Platform/dev-run configuration (regenerated locally, environment specific)
+.mgx/
+
+# Built delivery archive; regenerate with scripts/package_submission.sh
+cloudshare-it332-submission.zip
